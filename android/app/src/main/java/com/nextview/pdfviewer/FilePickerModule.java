@@ -166,6 +166,11 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
     }
 
     @ReactMethod
+    public void hasUsbAdsAccess(Promise promise) {
+        promise.resolve(hasUsbStorageAccess());
+    }
+
+    @ReactMethod
     public void scanAdsFolder(Promise promise) {
         try {
             List<File> usbFiles = scanMountedUsbAds();

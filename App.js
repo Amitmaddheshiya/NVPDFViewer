@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   BackHandler,
   DeviceEventEmitter,
@@ -36,6 +37,7 @@ function App() {
   const [pageCount, setPageCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [rotation, setRotation] = useState(0);
+  const rotationRef = useRef(0);
   const [cleanMode, setCleanMode] = useState(false);
   const [focusedControl, setFocusedControl] = useState(null);
   const [timerEnabled, setTimerEnabled] = useState(false);
@@ -71,12 +73,51 @@ function App() {
   const adsNextRef = useRef(null);
   const adsVideoViewRef = useRef(null);
   const startAdsRef = useRef(null);
+  const adsAccessPromptShownRef = useRef(false);
+  const waitingForAdsAccessRef = useRef(false);
+  const scanAdsAfterAccessRef = useRef(null);
+  const adsScanBusyRef = useRef(false);
   // A CMS command is sent through the native event channel immediately and is
   // also left in the native queue as a delivery fallback. Remember its id so
   // the fallback cannot execute the same action a second time.
   const processedCmsCommandIdsRef = useRef(new Set());
   const playlistRef = useRef([]);
   playlistRef.current = playlist;
+
+  const showAdsAccessPrompt = () => {
+    if (adsAccessPromptShownRef.current) return;
+    adsAccessPromptShownRef.current = true;
+    Alert.alert(
+      'Allow Ads storage access?',
+      'To scan Ads from a USB drive or TV storage, enable All files access for NV PDF Viewer. Android will open this app’s permission page.',
+      [
+        {
+          text: 'Not now',
+          style: 'cancel',
+          onPress: () => { adsAccessPromptShownRef.current = false; },
+        },
+        {
+          text: 'Allow access',
+          onPress: async () => {
+            waitingForAdsAccessRef.current = true;
+            try {
+              const alreadyAllowed = await FilePickerModule?.requestUsbAdsAccess?.();
+              if (alreadyAllowed) {
+                waitingForAdsAccessRef.current = false;
+                adsAccessPromptShownRef.current = false;
+                scanAdsAfterAccessRef.current?.();
+              }
+            } catch (error) {
+              waitingForAdsAccessRef.current = false;
+              adsAccessPromptShownRef.current = false;
+              Alert.alert('Storage access', error.message || 'Could not open Android storage settings.');
+            }
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: () => { adsAccessPromptShownRef.current = false; } },
+    );
+  };
 
   const closeViewer = () => {
     setTimerEnabled(false);
@@ -86,6 +127,7 @@ function App() {
     setPageImage(null);
     setPage(0);
     setPageCount(0);
+    rotationRef.current = 0;
     setRotation(0);
     setCleanMode(false);
     setFocusedControl(null);
@@ -96,7 +138,6 @@ function App() {
     setAdsActive(false);
     setAdsImage(null);
     setAdsVideoReady(false);
-    setAdsRotation(0);
     setAdsPdfPage(0);
     setAdsPdfPageCount(0);
     await PDFRendererModule?.closeDocument?.().catch(() => {});
@@ -131,7 +172,7 @@ function App() {
       : Promise.resolve([]);
     const loadSettings = CmsServerModule?.getViewerSettings
       ? CmsServerModule.getViewerSettings()
-      : Promise.resolve({ timerEnabled: false, timerSeconds: 5 });
+      : Promise.resolve({ timerEnabled: false, timerSeconds: 5, rotation: 0, adsRotation: 0 });
     Promise.all([loadSavedPlaylist, loadSettings])
       .then(([items, settings]) => {
         if (!active) return;
@@ -140,6 +181,11 @@ function App() {
         setPlaylist(saved);
         setTimerEnabled(Boolean(settings?.timerEnabled));
         setTimerSeconds(Math.max(1, Number(settings?.timerSeconds) || 5));
+        const savedRotation = ((Number(settings?.rotation) || 0) % 360 + 360) % 360;
+        rotationRef.current = savedRotation;
+        setRotation(savedRotation);
+        const savedAdsRotation = ((Number(settings?.adsRotation) || 0) % 360 + 360) % 360;
+        setAdsRotation(savedAdsRotation);
         if (saved.length > 0) loadDocumentRef.current?.(0, 0, saved);
       })
       .catch(() => {})
@@ -157,14 +203,14 @@ function App() {
   }, [libraryReady, playlist]);
 
   useEffect(() => {
-    if (settingsReady) CmsServerModule?.saveViewerSettings?.(timerEnabled, timerSeconds);
-  }, [settingsReady, timerEnabled, timerSeconds]);
+    if (settingsReady) CmsServerModule?.saveViewerSettings?.(timerEnabled, timerSeconds, rotation, adsRotation);
+  }, [settingsReady, timerEnabled, timerSeconds, rotation, adsRotation]);
 
   useEffect(() => {
     CmsServerModule?.getCmsQrCode?.().then((result) => setCmsQr(result)).catch(() => {});
   }, []);
 
-  // First login uses the TV-IP code and saves it in app-private storage. On
+  // First login saves the accepted password in app-private storage. On
   // every later launch this saved credential unlocks the viewer immediately;
   // Android Clear Data or uninstall removes it and restores first-login flow.
   useEffect(() => {
@@ -178,11 +224,39 @@ function App() {
       .catch(() => {});
   }, []);
 
-  // TV file-picker apps are often absent. Ask once for Android's official
-  // storage permission page; after owner approval the native scanner can read
-  // /storage/<USB-VOLUME>/Ads directly.
+  // Offer the app-specific Android permission page on first authenticated
+  // launch. Android requires the owner to enable special All files access.
   useEffect(() => {
-    FilePickerModule?.requestUsbAdsAccess?.().catch(() => {});
+    if (!appAuthenticated || !FilePickerModule?.hasUsbAdsAccess) return;
+    FilePickerModule.hasUsbAdsAccess()
+      .then((allowed) => {
+        if (!allowed) showAdsAccessPrompt();
+      })
+      .catch(() => {});
+  }, [appAuthenticated]);
+
+  // The Android settings screen returns to the app after the owner changes
+  // the special permission. Recheck and scan immediately on resume.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active' || !waitingForAdsAccessRef.current) return;
+      waitingForAdsAccessRef.current = false;
+      try {
+        const allowed = await FilePickerModule?.hasUsbAdsAccess?.();
+        adsAccessPromptShownRef.current = false;
+        if (allowed) {
+          scanAdsAfterAccessRef.current?.();
+        } else {
+          Alert.alert(
+            'Storage access not enabled',
+            'All files access is still off. You can choose Ads later to try again.',
+          );
+        }
+      } catch (_) {
+        adsAccessPromptShownRef.current = false;
+      }
+    });
+    return () => subscription.remove();
   }, []);
 
   // USB insertion is not delivered reliably by every Android TV launcher.
@@ -245,12 +319,13 @@ function App() {
       await PDFRendererModule.closeDocument().catch(() => {});
       const document = await PDFRendererModule.openDocument(item.uri);
       const targetPage = startPage === 'last' ? Math.max(0, document.pageCount - 1) : startPage;
-      const result = await PDFRendererModule.renderPage(targetPage, 1600, 900, 0);
+      const documentRotation = rotationRef.current;
+      const result = await PDFRendererModule.renderPage(targetPage, 1600, 900, documentRotation);
       setDocumentIndex(index);
       setPdfUri(item.uri);
       setPageCount(document.pageCount);
       setPage(targetPage);
-      setRotation(0);
+      setRotation(documentRotation);
       setPageImage(result.base64);
       setFocusedControl(targetPage > 0 ? 'previous' : 'next');
     } catch (error) {
@@ -324,6 +399,7 @@ function App() {
   const nextAction = () => stopTimerForManualAction(nextSlide);
   const rotateAction = () => stopTimerForManualAction(() => {
     const nextRotation = (rotation + 90) % 360;
+    rotationRef.current = nextRotation;
     setRotation(nextRotation);
     return renderPage(page, nextRotation);
   });
@@ -355,6 +431,7 @@ function App() {
     setPageImage(null);
     setPage(0);
     setPageCount(0);
+    rotationRef.current = 0;
     setRotation(0);
     setCleanMode(false);
     setFocusedControl(null);
@@ -392,13 +469,13 @@ function App() {
     setTimerEnabled(false);
     setAdsAutoSuppressed(false);
     setCleanMode(false);
-    setAdsRotation(0);
     // Ads owns the renderer while playing. Clear the regular viewer state so
     // a stopped USB loop never exposes a stale PDF render underneath it.
     setPdfUri(null);
     setPageImage(null);
     setPage(0);
     setPageCount(0);
+    rotationRef.current = 0;
     setRotation(0);
     setAdsPlaylist(source);
     setAdsActive(true);
@@ -408,9 +485,38 @@ function App() {
 
   const scanUsbAds = async () => {
     if (!FilePickerModule?.scanAdsFolder) throw new Error('USB Ads scanner is unavailable in this build.');
-    const files = await FilePickerModule.scanAdsFolder();
-    await startAds(files);
+    if (adsScanBusyRef.current) return;
+    adsScanBusyRef.current = true;
+    try {
+      const files = await FilePickerModule.scanAdsFolder();
+      await startAds(files);
+    } finally {
+      adsScanBusyRef.current = false;
+    }
   };
+
+  const showEmptyAdsScreen = () => {
+    setAdsAutoSuppressed(true);
+    setCleanMode(false);
+    setPdfUri(null);
+    setPageImage(null);
+    setPage(0);
+    setPageCount(0);
+    rotationRef.current = 0;
+    setRotation(0);
+    setAdsPlaylist([]);
+    setAdsActive(true);
+  };
+
+  const scanAdsWithFallback = async () => {
+    try {
+      await scanUsbAds();
+    } catch (_) {
+      // Show the in-app instructions after a granted scan finds no usable Ads.
+      showEmptyAdsScreen();
+    }
+  };
+  scanAdsAfterAccessRef.current = scanAdsWithFallback;
 
   const openSavedPdfViewer = async () => {
     const saved = playlistRef.current;
@@ -424,24 +530,13 @@ function App() {
   };
 
   const chooseUsbAdsFolder = async () => {
-    if (!FilePickerModule?.requestUsbAdsAccess) throw new Error('USB Ads storage access is unavailable in this build.');
-    const allowed = await FilePickerModule.requestUsbAdsAccess();
-    if (!allowed) throw new Error('Allow storage access on the Android settings page, then return to this app. USB Ads will start automatically when pendrive Ads folder is detected.');
-    try {
-      await scanUsbAds();
-    } catch (error) {
-      // If no ads found, still activate ads mode to show instruction screen
-      setAdsAutoSuppressed(true);
-      setCleanMode(false);
-      setAdsRotation(0);
-      setPdfUri(null);
-      setPageImage(null);
-      setPage(0);
-      setPageCount(0);
-      setRotation(0);
-      setAdsPlaylist([]);
-      setAdsActive(true);
+    if (!FilePickerModule?.hasUsbAdsAccess) throw new Error('USB Ads storage access is unavailable in this build.');
+    const allowed = await FilePickerModule.hasUsbAdsAccess();
+    if (!allowed) {
+      showAdsAccessPrompt();
+      return;
     }
+    await scanAdsWithFallback();
   };
 
   const nextAd = async () => {
@@ -716,14 +811,14 @@ function App() {
     try {
       const valid = await CmsServerModule?.validateLogin?.(appPassword.trim());
       if (!valid) {
-        setLoginError('Incorrect password. Check the TV IP based password.');
+        setLoginError('Incorrect password.');
         return;
       }
       setLoginError('');
       setAppPassword('');
       setAppAuthenticated(true);
     } catch (_) {
-      setLoginError('Unable to verify password. Confirm the TV is connected to Wi-Fi.');
+      setLoginError('Unable to verify password. Confirm the TV is connected to a network.');
     }
   };
 

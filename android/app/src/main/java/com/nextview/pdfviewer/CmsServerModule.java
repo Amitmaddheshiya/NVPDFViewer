@@ -42,12 +42,14 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static CmsHttpServer server;
     private static final String PREFS_NAME = "cms_library";
     // This value intentionally lives in normal app-private storage. Android
-    // clears it on either Clear data or uninstall, which makes the IP-derived
-    // code the bootstrap password again on the next launch.
+    // clears it on either Clear data or uninstall, which restores first-login
+    // password validation on the next launch.
     private static final String APP_LOGIN_PASSWORD_KEY = "app_login_password";
     private static final String PLAYLIST_KEY = "playlist";
     private static final String TIMER_ENABLED_KEY = "timer_enabled";
     private static final String TIMER_SECONDS_KEY = "timer_seconds";
+    private static final String VIEWER_ROTATION_KEY = "viewer_rotation";
+    private static final String ADS_ROTATION_KEY = "ads_rotation";
     private final ReactApplicationContext reactContext;
     // Commands stay in this outbox until JavaScript explicitly acknowledges
     // them. The old poll-and-remove queue could lose a button press if the
@@ -202,14 +204,18 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
         WritableMap result = Arguments.createMap();
         result.putBoolean("timerEnabled", prefs.getBoolean(TIMER_ENABLED_KEY, false));
         result.putInt("timerSeconds", prefs.getInt(TIMER_SECONDS_KEY, 5));
+        result.putInt("rotation", prefs.getInt(VIEWER_ROTATION_KEY, 0));
+        result.putInt("adsRotation", prefs.getInt(ADS_ROTATION_KEY, 0));
         promise.resolve(result);
     }
 
     @ReactMethod
-    public void saveViewerSettings(boolean timerEnabled, int timerSeconds) {
+    public void saveViewerSettings(boolean timerEnabled, int timerSeconds, int rotation, int adsRotation) {
         reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean(TIMER_ENABLED_KEY, timerEnabled)
                 .putInt(TIMER_SECONDS_KEY, Math.max(1, Math.min(3600, timerSeconds)))
+                .putInt(VIEWER_ROTATION_KEY, ((rotation % 360) + 360) % 360)
+                .putInt(ADS_ROTATION_KEY, ((adsRotation % 360) + 360) % 360)
                 .apply();
     }
 
@@ -260,8 +266,8 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String savedPassword = prefs.getString(APP_LOGIN_PASSWORD_KEY, null);
 
-        // The first login uses the current TV IP-derived code. Both the TV UI
-        // and browser CMS then retain that same code for future logins.
+        // The first successful login is retained for future logins in both the
+        // TV app and browser CMS.
         if (savedPassword != null) return savedPassword.equals(enteredPassword);
 
         boolean valid = loginPassword().equals(enteredPassword);
@@ -270,9 +276,11 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     private String loginPassword() throws IOException {
-        String digits = localIpAddress().replace(".", "");
-        if (digits.length() <= 3) throw new IOException("Unable to create login password from TV IP");
-        return new StringBuilder(digits.substring(3)).reverse().toString();
+        String[] octets = localIpAddress().split("\\.");
+        if (octets.length != 4) throw new IOException("Unable to verify login password");
+        int sum = 0;
+        for (String octet : octets) sum += Integer.parseInt(octet);
+        return sum + "0";
     }
 
     private String localIpAddress() throws IOException {

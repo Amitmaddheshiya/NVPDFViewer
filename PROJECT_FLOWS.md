@@ -1,0 +1,347 @@
+# NV PDF Viewer: Project and User Guide
+
+This is a practical guide to how the project is organized, how its main flows work, and how to run and maintain it. It describes the current code; if behavior changes, update this guide with the code.
+
+## Contents
+
+1. [What the app does](#what-the-app-does)
+2. [Architecture at a glance](#architecture-at-a-glance)
+3. [Project map](#project-map)
+4. [How to use the TV app](#how-to-use-the-tv-app)
+5. [PDF flow](#pdf-flow)
+6. [Ads flow](#ads-flow)
+7. [Login and CMS flow](#login-and-cms-flow)
+8. [Remote control behavior](#remote-control-behavior)
+9. [What is saved and where](#what-is-saved-and-where)
+10. [Android permissions and startup](#android-permissions-and-startup)
+11. [How to run and build](#how-to-run-and-build)
+12. [How to make common changes](#how-to-make-common-changes)
+13. [Troubleshooting](#troubleshooting)
+14. [Current limits and useful notes](#current-limits-and-useful-notes)
+
+## What the app does
+
+NV PDF Viewer is an Android TV / Google TV app. It can:
+
+- Show a playlist of PDF documents and navigate their pages with a TV remote.
+- Rotate PDF pages and run them as a timed presentation.
+- Play image, video, and PDF ads from a USB drive or TV storage.
+- Rotate the whole Ads picture, including videos, from the remote or CMS.
+- Serve a browser CMS from the TV so a phone or computer on the local network can upload files and control playback.
+- Restore the PDF library, playback settings, and rotation settings after an app or TV restart.
+
+The React Native app owns the visible playback state. Android Java modules provide platform features such as PDF rendering, file access, native video playback, hardware-key events, and the local web server.
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+  Remote[TV remote] --> Activity[Android MainActivity]
+  Activity --> Keys[HardwareKeyModule]
+  Keys --> App[React Native App.js]
+  TV[TV screen] <--> App
+  App --> PDF[PDFRendererModule]
+  App --> Files[FilePickerModule]
+  App --> Video[AdsVideoView]
+  App --> Bridge[CmsServerModule]
+  Bridge --> Store[(App storage / SharedPreferences)]
+  Bridge <--> HTTP[CmsHttpServer :8081]
+  Browser[Phone or computer browser] <--> HTTP
+  HTTP --> Asset[cms.html bundled in APK]
+```
+
+The browser CMS does not render PDFs or directly change React state. It asks the local HTTP server to issue commands. The server queues each command, `App.js` applies it, then the app acknowledges it. The same React actions are used by the TV controls and CMS controls where they represent the same operation.
+
+## Project map
+
+| File or folder | Responsibility |
+| --- | --- |
+| `index.js` | Registers the React Native component named in `app.json`. |
+| `App.js` | Main TV app: login screen, home screen, PDF viewer, Ads player, timers, remote events, and CMS command handling. |
+| `android/app/src/main/java/com/nextview/pdfviewer/MainApplication.java` | Creates React Native and registers the custom Android packages. |
+| `MainActivity.java` | Main Android activity; keeps the TV awake and forwards remote key-down events. |
+| `HardwareKeyModule.java` | Converts Android D-pad keys into React Native `onHWKeyEvent` events. |
+| `FilePickerModule.java` | Opens the PDF picker, requests storage access, scans USB/TV Ads folders, and manages Ads file access. |
+| `PDFRendererModule.java` | Opens PDFs with Android `PdfRenderer` and returns rendered pages as PNG data URLs. |
+| `AdsVideoView.java` / `AdsVideoViewManager.java` | Native video view used for video ads; exposes playback completion and seek commands to React Native. |
+| `CmsServerModule.java` | React Native bridge for the CMS server, login, saved settings, playlist storage, state, and command delivery. |
+| `CmsHttpServer.java` | NanoHTTPD server on port `8081`; serves the CMS and handles its HTTP API. |
+| `android/app/src/main/assets/cms.html` | Browser CMS page embedded in the APK. The phone/computer downloads this page from the TV. |
+| `BootReceiver.java` | Attempts to launch the app on Android boot and package replacement. TV firmware may restrict this. |
+| `UsbMountReceiver.java` | Listens for USB media mount events and notifies the app. |
+| `android/app/src/main/AndroidManifest.xml` | Declares app permissions, TV launcher support, boot receiver, USB receiver, and activity. |
+| `android/app/build.gradle` | Android application ID, version, dependencies, and APK build configuration. |
+| `src/screens/`, `src/navigation/` | Additional screen/navigation files exist, but the current registered entry path is `index.js` → `App.js`. |
+
+## How to use the TV app
+
+### First launch
+
+1. Install and open NV PDF Viewer on the TV.
+2. On first use, enter the numeric password in the TV login screen. The login validation is performed by the Android native module. After a successful first login, the accepted password is stored on that TV.
+3. After authentication, the app checks whether Ads storage access is enabled. If it is off, an in-app dialog offers to open the app's Android permission page.
+4. Select **Allow access** to open that page directly. Android requires the owner to switch on **All files access** there; apps cannot silently grant this special permission. When you return, the app checks again and starts an Ads scan automatically if permission was granted.
+5. The home screen shows a QR code and the TV's local CMS address.
+6. Use **Open PDFs** to select PDFs, or **Ads** to scan for Ads media. If access is still off, **Ads** offers the permission prompt again.
+
+The password entry accepts numbers only. The browser CMS uses the same native login validator as the TV app. A saved password survives normal app restarts and app updates; Android Clear Data or uninstall clears it.
+
+### Home screen
+
+- **Open PDFs** opens Android's document picker and supports selecting multiple PDFs.
+- **Ads** asks the native scanner to find supported Ads media, requesting access if needed.
+- The QR code opens the browser CMS address. Keep the browser device and TV reachable on the same local network; a phone hotspot can serve as that network if both devices join it.
+
+### PDF controls
+
+The PDF viewer shows the current filename, document position, page position, and controls:
+
+- **Previous / Next** navigate pages. At document boundaries they move between PDFs in the playlist.
+- **Rotate** turns the current PDF page clockwise by 90 degrees per press.
+- **Timer ON/OFF** starts or stops timed page advance.
+- **Timer N seconds** cycles through 5, 10, 15, 30, and 60 seconds on the TV. The CMS can set a value from 1 to 3600 seconds.
+- **Full screen** hides the controls. Press/select the screen to return to the controls.
+- **Clear PDFs** removes the imported PDF library and saved playlist.
+- **Close** exits the current PDF viewer.
+
+When timed playback reaches the final page of the final PDF, it returns to the first page and continues. A manual Previous/Next/Rotate action stops the timer.
+
+### Ads controls
+
+The Ads player automatically advances images and PDF pages after its configured duration. A video runs until it completes, then the next ad starts. The Ads duration is controlled from the CMS and is clamped to 1–3600 seconds.
+
+In Ads mode, Down rotates the entire media stage by 90 degrees. The rotation applies to images, PDF pages, and videos. Left/Right seek a playing video by ten seconds.
+
+## PDF flow
+
+1. `App.js` calls `FilePickerModule.pickPDFs()`.
+2. Android opens `ACTION_OPEN_DOCUMENT`, allowing multiple PDF selections and requesting persistent read access where supported.
+3. The app passes each selected URI to `CmsServerModule.importPdf()`.
+4. The native module copies the PDF into the app-private `cms-uploads` directory and returns a stable file URI and display name.
+5. `App.js` calls `PDFRendererModule.openDocument()`, gets the page count, and calls `renderPage()` for the page to show.
+6. `PDFRendererModule` uses Android `PdfRenderer`, scales to the requested TV canvas, paints a white background, applies the requested angle, encodes PNG, and returns it to JavaScript.
+7. JavaScript displays the PNG with a React Native `Image` and saves the playlist through `CmsServerModule.savePlaylist()`.
+
+Page indexes in JavaScript/native calls are zero-based. The labels on screen are one-based for people. Saved playlist entries are filtered on load if their local file no longer exists.
+
+## Ads flow
+
+### Where Ads can come from
+
+`FilePickerModule.scanAdsFolder()` tries sources in this order and uses the first source that contains supported files:
+
+1. A mounted removable USB volume's `Ads` folder.
+2. The TV's public internal-storage `Ads` folder.
+3. CMS-uploaded Ads in app-managed TV storage.
+4. MediaStore results for Ads media.
+5. A previously selected Android document-tree folder, if available.
+
+This priority means a pendrive Ads folder takes precedence over TV storage while it contains playable files. Files inside the selected Ads folder can be in subfolders; the scanner searches recursively and sorts filenames.
+
+Supported extensions are PDF; JPG/JPEG, PNG, WEBP, GIF, BMP, HEIC; and MP4, M4V, WEBM, 3GP, MKV, AVI, MOV, MPEG, TS. Whether a video codec plays also depends on Android TV's media decoder.
+
+### Automatic and manual start
+
+- After app authentication, the foreground app scans every three seconds while Ads are not playing or manually suppressed.
+- USB mount/unmount signals request a rescan after a short settle period. The periodic scan is a fallback for TV launchers that omit mount broadcasts.
+- The **Ads** home button scans on demand. **Scan USB** / **Start loop** in the CMS also scan and start the Ads playlist.
+- If no files are found, the app shows an instruction screen. Choosing Return to Home suppresses automatic retry until the user starts Ads again or the app is relaunched.
+
+### Playback details
+
+- Images render through React Native `Image`.
+- PDF ads render through `PDFRendererModule`; the ad page counter advances through pages before moving to the next item.
+- Video ads play through the native `AdsVideoView`. The next item starts on completion or playback error.
+- A cycle ID is added to the video view key so a one-item playlist can replay the same URI after completion.
+- The previous image/frame can remain visible while a video prepares to avoid a black transition.
+- The Ads rotation is a transform on the entire stage. For 90/270 degrees the stage swaps its width and height before the transform so quarter-turned content fits the TV screen.
+
+## Login and CMS flow
+
+### TV and CMS authentication
+
+1. The React app asks `CmsServerModule.getSavedLoginPassword()` whether a password was accepted earlier. If so, the TV interface unlocks on launch.
+2. If no saved password exists, the user enters a numeric password in the TV app or browser CMS.
+3. Both login entry points call the same native `isLoginPasswordValid()` logic. The first accepted password is saved in app-private `SharedPreferences` and reused for future logins.
+4. A successful browser login creates an in-memory CMS session. The browser stores its token in `localStorage` and sends it as `X-CMS-TOKEN` with protected requests.
+5. CMS sessions are in memory, so restarting/updating the TV app invalidates old browser tokens. The CMS detects an unauthorized status request and returns the browser to login.
+
+### Connecting from a browser
+
+1. Connect the TV and phone/computer to a network that allows local devices to reach each other.
+2. Scan the QR code on the TV or open the displayed local address with port `8081`.
+3. Enter the password on the CMS login page.
+4. The page polls playback state once per second. Viewer buttons send commands; upload controls transfer files to the TV.
+
+The server is plain HTTP on the local network. Do not forward its port to the public internet. The CMS is meant for a trusted local network.
+
+### CMS API map
+
+Every protected request includes the session token header.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /` or `/index.html` | Serve the bundled `cms.html` page. |
+| `GET /api/qr.png` | Return a QR code for the server address. |
+| `POST /api/login` | Validate a password and create a CMS session. |
+| `GET /api/status` | Return the current app state for the CMS dashboard. |
+| `POST /api/command` | Submit viewer or Ads controls to the app command queue. |
+| `POST /api/upload` | Upload PDF files to the PDF library. |
+| `POST /api/ads-upload` | Upload an Ads file. |
+| `POST /api/ads-upload-chunk` | Receive a chunk of a large Ads upload. The browser uses chunks for files over 100 MiB. |
+| `/api/storage/*` | List, create, upload, move, and remove CMS-managed storage items. |
+| `POST /api/reload` | Request a TV app restart. |
+
+The CMS accepts a fixed set of command names in `CmsHttpServer.java`. `App.js` applies those commands and calls `completeCommand()`; duplicate delivery is guarded by command IDs and a native outbox.
+
+### CMS controls
+
+The current CMS page supports PDF upload and viewer controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, playback status, and reload. The Ads rotation button displays the current angle from the status published by `App.js`.
+
+## Remote control behavior
+
+`MainActivity.onKeyDown()` passes Android key codes to `HardwareKeyModule`. The module emits `onHWKeyEvent` with a key type (`left`, `right`, `up`, `down`, `center`, or `back`) and Android key action. JavaScript handles key-down events (`eventKeyAction === 0`).
+
+| App state | Remote behavior |
+| --- | --- |
+| Login | Android TV focus/keyboard handles the password and Login button. |
+| Home | Left/Up focus PDFs; Right/Down focus Ads; center selects the focused action. |
+| PDF viewer controls | Left/Right move focus through the controls; center activates the focused button. |
+| Clean PDF view | Select/tap the page to leave full screen and show controls. |
+| Ads playback | Down rotates Ads; Left/Right seek the active video by 10 seconds. |
+
+React Native focus callbacks are the primary focus source; the left/right event listener provides a fallback on TV launchers that fail to update JS focus consistently.
+
+## What is saved and where
+
+| Data | Storage | Notes |
+| --- | --- | --- |
+| Accepted app/CMS login password | `SharedPreferences` file `cms_library` | Survives normal restarts and app upgrades; removed by Android Clear Data/uninstall. |
+| PDF playlist | `SharedPreferences` key `playlist` | Contains file URIs and display names; nonexistent file entries are ignored on load. |
+| Imported PDFs | App-private `cms-uploads` directory | Cleared with the PDF library. |
+| Timer enabled and duration | `SharedPreferences` file `cms_library` | Timer duration is clamped to 1–3600 seconds. |
+| PDF rotation | `SharedPreferences` key `viewer_rotation` | Normalized to a quarter-turn angle and restored at launch. Closing/clearing the viewer resets the active PDF angle. |
+| Ads rotation | `SharedPreferences` key `ads_rotation` | Stored separately; Ads start/stop does not clear it. Restored before Ads playback. |
+| CMS uploaded Ads | TV Ads storage / app-managed Ads directory | Scanner priority applies; clearing CMS Ads removes CMS-managed items and keeps manually copied items. |
+| Selected document-tree URI | `SharedPreferences` file `usb_ads`, key `ads_tree_uri` | Used as a fallback when direct USB scanning is unavailable. Android's persisted permission can still be revoked by the system/user. |
+| CMS session token | Browser `localStorage` | The matching session exists only in TV app memory; a TV app restart requires a new login. |
+
+Settings are written with Android `SharedPreferences.apply()`. “Persisted” means the app writes them to local app storage; it does not mean they sync to another TV.
+
+## Android permissions and startup
+
+The manifest declares network, Wi-Fi state, external storage/media, boot, and USB-host capabilities. On authenticated launch, JavaScript calls the native access check. When access is missing, the app presents an explanation and the **Allow access** action opens Android's app-specific All files access settings page. On return to the app, `AppState` triggers a fresh permission check and Ads scan. The TV owner must enable the special access switch; Android does not let a normal app enable it itself.
+
+Actual USB access depends on Android version and TV vendor:
+
+- On Android 11/API 30 and later, direct filesystem scanning may require the owner to enable **All files access** for the app in system settings.
+- Android 13/API 33 and later also requests image/video media permissions for MediaStore fallback scanning.
+- If direct mount scanning cannot read a vendor's USB volume, the app can use MediaStore or a previously selected document-tree folder.
+- USB file access can be removed or restricted by the TV after a system update or storage remount. Reconnect the drive and re-grant/reselect access if scanning fails.
+
+`BootReceiver` listens for Android boot, vendor quick-boot, unlock, and app-replaced broadcasts and attempts to relaunch the app. Some TV firmware blocks third-party background launches; enabling the vendor's auto-start permission or choosing the app as the Home app may be required. The manifest includes an optional Home/launcher intent filter.
+
+`MainActivity` sets `FLAG_KEEP_SCREEN_ON` on creation and reasserts it whenever the activity resumes, including after returning from Android settings. This prevents the normal idle screen timeout from putting the display to sleep while the app is visible. Android/TV firmware can still honor a physical power-off/standby command or enforce its own power policy.
+
+## How to run and build
+
+### Requirements
+
+- Node.js 22.11 or newer (see `package.json`).
+- JDK 17.
+- Android SDK / Android Studio with API 36 and Build Tools 36.
+- ADB and a TV/device with developer options enabled for direct install/debug.
+
+### Install JavaScript dependencies
+
+From the project root:
+
+```powershell
+npm install
+```
+
+### Run a debug app
+
+Start Metro in one terminal:
+
+```powershell
+npm run start
+```
+
+Connect the TV by ADB, then in another terminal:
+
+```powershell
+npm run android
+```
+
+If Metro is not available on the TV, keep the Metro terminal running and verify the TV can reach the development machine. For a standalone APK, use a release build instead.
+
+### Build APKs
+
+From `android/`:
+
+```powershell
+.\gradlew.bat assembleDebug
+.\gradlew.bat assembleRelease
+```
+
+Outputs:
+
+- Debug: `android/app/build/outputs/apk/debug/app-debug.apk`
+- Release: `android/app/build/outputs/apk/release/app-release.apk`
+
+The CMS HTML lives in Android assets and is packaged in the APK; it is not a separately deployed web site. The current Android build targets API 36, supports ARM 32-bit and 64-bit, enables Hermes and the React Native new architecture, and uses app version `1.0.4` / version code `5` in `android/app/build.gradle`.
+
+Before distributing an update over an installed APK, increase `versionCode` in `android/app/build.gradle`. Keep the signing key consistent with the installed build; a debug-signed APK is suitable for internal development but not a production signing strategy.
+
+## How to make common changes
+
+### Add or change a TV control
+
+1. Add/update the action in `App.js` and keep it as the source of truth for the TV button.
+2. If it must be available from the CMS, add its button in `cms.html` and send a command name.
+3. Allow that command in the whitelist in `CmsHttpServer.java`.
+4. Handle it in `cmsCommandRef.current` in `App.js`.
+5. If the action needs status feedback, include that value in the `updateState()` object in `App.js` and display it in `cms.html`.
+6. If it needs Android-only capability, expose a `@ReactMethod` or native view command and ensure the module/package is registered in `MainApplication.java`.
+
+### Add a new setting that should survive restarts
+
+1. Add a key and read/write it in `CmsServerModule.java` using the existing `cms_library` preferences.
+2. Include it in the map returned by `getViewerSettings()`.
+3. Restore it before marking `settingsReady` in `App.js`.
+4. Include it in the `saveViewerSettings()` call and its React effect dependencies.
+5. If the setting affects first render, set a ref/state before opening the saved document or starting automatic playback to avoid flashing a default value.
+6. Update this document's persistence table.
+
+### Change supported Ads formats
+
+Update `adType()` in `FilePickerModule.java`. Confirm the relevant content is handled by `showAd()` in `App.js`, then update the extension list in this guide and README. Video decoding depends on the TV's Android codecs.
+
+### Change a PDF rendering detail
+
+`PDFRendererModule.renderPage()` controls native raster size, background, scaling, and rotation. `App.js` chooses when pages are opened/rendered and displays the resulting image. Keep page index, rotation, and output sizing consistent at both ends.
+
+## Troubleshooting
+
+| Symptom | Checks |
+| --- | --- |
+| TV stays on the login screen | Confirm the entered value is numeric; confirm TV has an active network address. The native validator is shared with CMS login. Existing saved credentials remain until Android Clear Data/uninstall. |
+| CMS QR opens but page does not load from phone | Confirm both devices are on a network that allows local device-to-device traffic; try the displayed address with port `8081`; check TV firewall/router isolation. |
+| CMS shows Login again after the TV app restarts | Expected: CMS session tokens are memory-only on the TV. Log in again in the browser. |
+| PDF picker opens but PDF will not render | Re-select the file; check that it is a readable PDF and that Android returned a valid URI. For CMS uploads, verify app storage has space. |
+| USB Ads are not found | Confirm the folder is named `Ads`; use a supported extension; allow All files access on Android 11+; reconnect USB and try **Ads** or CMS **Scan USB**. A selected document-tree permission may need to be granted again. |
+| TV Ads play instead of pendrive files | The scanner uses the first source with supported files. Remove/rename files from higher-priority sources if you want a lower-priority source to be selected. |
+| Video is unsupported or stops quickly | Try a common MP4/H.264 file. Container/codec support depends on the TV's native Android decoder; the app advances on a native playback error. |
+| Ads angle resets unexpectedly | Check that the installed APK contains the current settings code and that app data was not cleared. The Ads angle uses its own setting key. |
+| APK build waits or fails before compilation | Check JDK/SDK installation, network access for Gradle dependencies, and the Gradle wrapper cache lock under the configured Gradle user home. Do not delete a cache lock while another Gradle process is running. |
+| App does not reopen after TV reboot | TV firmware may block boot receivers. Enable the manufacturer's auto-start/background launch setting or configure the app as the TV Home app if intended. |
+
+## Current limits and useful notes
+
+- This is an Android TV APK. The React Native package lists iOS scripts, but the custom native modules in this project are Android Java implementations; do not assume the iOS app has equivalent functionality.
+- The CMS and app share one native password validator. The CMS uses HTTP on the local network, not HTTPS.
+- A TV can change IP address after changing Wi-Fi/hotspot or reconnecting. The QR code is regenerated from the address available to the app when it requests the CMS URL.
+- A normal app APK does not silently install other APKs; managed-device or manufacturer support is needed for that.
+- TV launchers, storage permissions, USB mount paths, codecs, and boot behavior vary by manufacturer. Test on the actual target models before distributing an update.
+- Keep this document in sync when changing command names, native bridge method signatures, persisted settings, file formats, permission requirements, or build versions.

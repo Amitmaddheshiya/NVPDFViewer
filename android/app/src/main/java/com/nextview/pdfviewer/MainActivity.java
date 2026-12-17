@@ -4,14 +4,24 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import com.facebook.react.ReactActivity;
-import com.facebook.react.ReactInstanceManager;
 
 public class MainActivity extends ReactActivity {
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    // Keep the TV panel awake for as long as this viewer activity is visible.
+    keepScreenAwake();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    // Reassert after returning from Android settings or another system screen.
+    keepScreenAwake();
+  }
+
+  private void keepScreenAwake() {
+    // Prevent the display from sleeping while the viewer activity is visible.
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   }
 
