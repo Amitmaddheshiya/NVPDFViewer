@@ -2,7 +2,11 @@ package com.nextview.pdfviewer;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.net.wifi.WifiManager;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.util.Base64;
 
@@ -26,6 +30,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,7 +49,9 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String MODULE_NAME = "CmsServerModule";
     private static final int PORT = 8081;
     private static CmsHttpServer server;
+    private static DeviceDiscoveryManager deviceDiscovery;
     private static final String PREFS_NAME = "cms_library";
+    private static final String CMS_SESSION_PREFS = "cms_sessions";
     // This value intentionally lives in normal app-private storage. Android
     // clears it on either Clear data or uninstall, which restores first-login
     // password validation on the next launch.
@@ -77,15 +88,38 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             // commands to this active module instance and its JS polling queue.
             server.setCommandListener(this::queueCommand);
             server.setAuthHandler(authHandler());
+            server.setDeviceProvider(this::deviceSnapshot);
+            startDeviceDiscovery();
             return;
         }
         try {
             File uploadDirectory = new File(reactContext.getFilesDir(), "cms-uploads");
             if (!uploadDirectory.exists()) uploadDirectory.mkdirs();
-            server = new CmsHttpServer(reactContext, PORT, uploadDirectory, authHandler(), this::queueCommand);
+            server = new CmsHttpServer(reactContext, PORT, uploadDirectory, authHandler(), this::queueCommand, this::deviceSnapshot);
             server.start(5000, false);
+            startDeviceDiscovery();
         } catch (IOException ignored) {
             // JS can surface unavailable state through getStatus().
+        }
+    }
+
+    private synchronized void startDeviceDiscovery() {
+        if (deviceDiscovery == null) deviceDiscovery = new DeviceDiscoveryManager(reactContext, BuildConfig.VERSION_NAME);
+        deviceDiscovery.start(PORT);
+    }
+
+    private JSONObject deviceSnapshot() {
+        DeviceDiscoveryManager discovery = deviceDiscovery;
+        return discovery == null ? new JSONObject() : discovery.snapshot(PORT);
+    }
+
+    @ReactMethod
+    public void refreshDeviceDiscovery(Promise promise) {
+        try {
+            startDeviceDiscovery();
+            promise.resolve(deviceSnapshot().optBoolean("discoveryAvailable", false));
+        } catch (Exception error) {
+            promise.reject("DEVICE_DISCOVERY_ERROR", error.getMessage(), error);
         }
     }
 
@@ -125,6 +159,11 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             public boolean isSessionValid(String token) {
                 return CmsServerModule.this.isSessionValid(token);
             }
+
+            @Override
+            public void revokeSession(String token) {
+                CmsServerModule.this.revokeSession(token);
+            }
         };
     }
 
@@ -136,11 +175,25 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
         }
         String token = UUID.randomUUID().toString();
         SESSIONS.add(token);
+        reactContext.getSharedPreferences(CMS_SESSION_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(token, true).apply();
         return token;
     }
 
     private boolean isSessionValid(String token) {
-        return SESSIONS.contains(token);
+        if (token == null || token.isEmpty()) return false;
+        if (SESSIONS.contains(token)) return true;
+        boolean valid = reactContext.getSharedPreferences(CMS_SESSION_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(token, false);
+        if (valid) SESSIONS.add(token);
+        return valid;
+    }
+
+    private void revokeSession(String token) {
+        if (token == null || token.isEmpty()) return;
+        SESSIONS.remove(token);
+        reactContext.getSharedPreferences(CMS_SESSION_PREFS, Context.MODE_PRIVATE)
+                .edit().remove(token).apply();
     }
 
     @ReactMethod
@@ -284,12 +337,38 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     private String localIpAddress() throws IOException {
-        WifiManager wifi = (WifiManager) reactContext.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        if (wifi != null && wifi.getConnectionInfo() != null) {
-            int address = wifi.getConnectionInfo().getIpAddress();
-            if (address != 0) return (address & 0xff) + "." + ((address >> 8) & 0xff) + "." + ((address >> 16) & 0xff) + "." + ((address >> 24) & 0xff);
+        ConnectivityManager connectivity = (ConnectivityManager) reactContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity != null) {
+            Network activeNetwork = connectivity.getActiveNetwork();
+            NetworkCapabilities capabilities = activeNetwork == null ? null : connectivity.getNetworkCapabilities(activeNetwork);
+            LinkProperties properties = activeNetwork == null ? null : connectivity.getLinkProperties(activeNetwork);
+            boolean isLocalTransport = capabilities != null
+                    && (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
+            if (properties != null && isLocalTransport) {
+                for (LinkAddress linkAddress : properties.getLinkAddresses()) {
+                    InetAddress address = linkAddress.getAddress();
+                    if (isUsableIpv4(address)) return address.getHostAddress();
+                }
+            }
         }
-        throw new IOException("TV is not connected to Wi-Fi");
+        // Fallback for TV firmware that does not report an active Network.
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            if (interfaces != null) for (NetworkInterface networkInterface : Collections.list(interfaces)) {
+                if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) continue;
+                String interfaceName = networkInterface.getName().toLowerCase();
+                if (!(interfaceName.startsWith("wlan") || interfaceName.startsWith("eth") || interfaceName.startsWith("en"))) continue;
+                for (InetAddress address : Collections.list(networkInterface.getInetAddresses())) {
+                    if (isUsableIpv4(address)) return address.getHostAddress();
+                }
+            }
+        } catch (Exception ignored) { }
+        throw new IOException("TV is not connected to a local network");
+    }
+
+    private boolean isUsableIpv4(InetAddress address) {
+        return address instanceof Inet4Address && !address.isLoopbackAddress() && !address.isLinkLocalAddress();
     }
 
     @ReactMethod
@@ -393,15 +472,25 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void reloadApp() {
-        // Restart the app by recreating the activity
-        reactContext.runOnUiQueueThread(() -> {
+        // Launch the package's real launcher entry point and replace the task.
+        // Reusing the current Activity intent and then finishing that Activity
+        // could leave some TV launchers with no resumed root Activity.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             try {
-                android.content.Intent intent = reactContext.getCurrentActivity().getIntent();
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                reactContext.startActivity(intent);
-                reactContext.getCurrentActivity().finish();
+                android.content.Context appContext = reactContext.getApplicationContext();
+                android.content.Intent launchIntent = appContext.getPackageManager()
+                        .getLaunchIntentForPackage(appContext.getPackageName());
+                if (launchIntent == null) {
+                    launchIntent = new android.content.Intent(appContext, MainActivity.class);
+                    launchIntent.setAction(android.content.Intent.ACTION_MAIN);
+                    launchIntent.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+                    launchIntent.addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER);
+                }
+                launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                appContext.startActivity(launchIntent);
             } catch (Exception ignored) { }
-        });
+        }, 500);
     }
 
     @Override

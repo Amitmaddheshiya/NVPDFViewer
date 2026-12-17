@@ -1,73 +1,743 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NV TV CMS</title>
-<style>
-:root{color-scheme:dark;--bg:#10151d;--card:#1c2430;--surface:#10151d;--text:#fff;--line:#344156;--blue:#1677ff;--red:#aa3b45;--muted:#aeb8c7;--yellow:#ffd600}:root[data-theme="light"]{color-scheme:light;--bg:#edf2f8;--card:#fff;--surface:#f5f8fc;--text:#172235;--line:#bdc9d9;--blue:#0867dc;--red:#bd3441;--muted:#53657e;--yellow:#9a7100}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}.hidden{display:none!important}.login{min-height:100vh;display:grid;place-items:center;padding:20px}.box,.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 8px 24px #0002}.box{width:min(100%,380px)}h1{margin:0;font-size:27px}h2{font-size:19px;margin:0 0 12px}.muted{color:var(--muted);line-height:1.45}.wrap{max-width:1320px;margin:auto;padding:18px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}.host{margin:5px 0 0}.themeToggle{width:48px;min-width:48px;height:44px;padding:0;border:1px solid var(--line);background:var(--surface);font-size:21px}:root[data-theme="light"] .themeToggle{background:#e8ecf4;border-color:#94a3b8;color:#1e293b}.dashboard{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(330px,1fr);gap:16px;align-items:start}.leftColumn,.rightColumn{display:grid;gap:16px}.card{margin:0}.status{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.value{background:var(--surface);border-radius:9px;padding:11px}.value small{display:block;color:var(--muted)}.value b{font-size:17px}input,button{font:inherit;padding:12px;border-radius:9px}input{width:100%;background:var(--surface);color:var(--text);border:1px solid var(--line)}button{border:0;background:#2e405b;color:#fff;font-weight:750;cursor:pointer;min-height:46px}button.primary{background:var(--blue)}button.danger{background:var(--red)}button:disabled{opacity:.5}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:160px}.msg{min-height:23px;margin-top:10px}.ok{color:#15985a}.bad{color:#d93445}.loginQr{width:142px;height:142px;background:#fff;border-radius:8px;display:block;margin:16px auto 8px}.tvAddress{text-align:center;color:var(--yellow);font-weight:700;word-break:break-all}.adsCard{position:sticky;top:16px}.adsTitle{display:flex;justify-content:space-between;gap:12px;align-items:center}.pill{font-size:12px;color:var(--yellow);border:1px solid var(--yellow);border-radius:999px;padding:4px 8px;white-space:nowrap}@media(max-width:900px){.dashboard{grid-template-columns:1fr}.adsCard{position:static}}@media(max-width:600px){.wrap{padding:12px}.topbar{align-items:flex-start}.status{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:repeat(2,1fr)}.box,.card{padding:16px}}
-</style></head><body>
-<section id="loginPage" class="login"><div class="box"><h1>NV TV CMS</h1><img class="loginQr" src="/api/qr.png" alt="CMS QR code"><div class="tvAddress" id="loginHost"></div><input id="password" type="password" inputmode="numeric" placeholder="Enter Password" autofocus><button id="loginButton" class="primary" style="width:100%;margin-top:12px">Login</button><div id="loginMessage" class="msg"></div></div></section>
-<main id="cms" class="wrap hidden"><header class="topbar"><div><h1>NV TV CMS</h1><p class="muted host" id="host"></p></div><button id="reloadButton" class="themeToggle" type="button" aria-label="Reload TV app" title="Reload TV app">↻</button><button id="themeToggle" class="themeToggle" type="button" aria-label="Switch color theme" title="Switch color theme">☀</button></header><section class="card"><div class="status"><div class="value"><small>Viewer</small><b id="viewer">-</b></div><div class="value"><small>PDF</small><b id="document">-</b></div><div class="value"><small>Page</small><b id="page">-</b></div><div class="value"><small>Timer</small><b id="timer">-</b></div></div><p class="muted" id="filename">No PDF open</p></section><div class="dashboard"><div class="leftColumn"><section class="card"><h2>Upload PDFs</h2><div class="row"><input class="grow" id="pdfs" type="file" accept="application/pdf,.pdf" multiple><button id="uploadButton" class="primary">Upload</button><button id="clearButton" class="danger">Clear all</button></div></section><section class="card"><h2>Viewer controls</h2><div class="grid"><button data-viewer-action="previous">Previous</button><button data-viewer-action="next">Next</button><button id="rotateButton" data-viewer-action="rotate">Rotate</button><button id="fullscreenButton" data-viewer-action="fullscreen">Fullscreen</button><button id="timerButton" data-viewer-action="timer">Timer ON</button><button class="danger" data-viewer-action="close">Close</button></div><div class="row" style="margin-top:12px"><input class="grow" id="seconds" type="number" min="1" max="3600" value="5" aria-label="Timer seconds"><button id="setSecondsButton">Set seconds</button></div><p class="muted">Timer loops every page of every PDF until switched off.</p></section></div><aside class="rightColumn"><section class="card adsCard"><div class="adsTitle"><h2>USB Ads loop</h2><span class="pill" id="adsStatus">Stopped</span></div><p class="muted">Allow USB storage once on TV, then insert a pendrive containing an <b>Ads</b> folder. It scans and starts automatically.</p><div class="grid"><button id="adsScanButton" data-viewer-action="adsScan">Scan USB</button><button id="adsStartButton" class="primary" data-viewer-action="adsStart">Start loop</button><button data-viewer-action="adsPrevious">Previous ad</button><button data-viewer-action="adsNext">Next ad</button><button id="adsStopButton" class="danger" data-viewer-action="adsStop">Stop ads</button></div><div class="row" style="margin-top:12px"><input class="grow" id="adsSeconds" type="number" min="1" max="3600" value="10" aria-label="USB ad duration seconds"><button id="setAdsSecondsButton">Set ad seconds</button></div><p class="muted">Images and PDF pages use this duration; videos complete before advancing.</p></section></aside></div><div id="message" class="msg"></div></main>
-<script>
-const $=id=>document.getElementById(id),api='/api/';let token=localStorage.getItem('nvCmsToken')||'',busy=false;
-const savedTheme=localStorage.getItem('nvCmsTheme')||'dark';document.documentElement.dataset.theme=savedTheme;$('themeToggle').textContent=savedTheme==='dark'?'☀':'☾';
-$('host').textContent=location.origin;$('loginHost').textContent=location.origin;
-function say(text,bad=false,target='message'){$(target).textContent=text;$(target).className='msg '+(bad?'bad':'ok')}
-async function req(path,options={}){options.headers={...(options.headers||{}),'X-CMS-TOKEN':token};let r=await fetch(api+path,options),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Request failed');return d}
-async function login(){try{let code=$('password').value.trim();if(!/^\d+$/.test(code))throw Error('Enter a valid password.');let d=await req('login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:code})});token=d.token;localStorage.setItem('nvCmsToken',token);$('loginPage').classList.add('hidden');$('cms').classList.remove('hidden');refresh()}catch(e){say(e.message,true,'loginMessage')}}
-function show(s){$('viewer').textContent=s.viewerOpen?'OPEN':'CLOSED';$('document').textContent=s.documentCount?`${s.documentIndex}/${s.documentCount}`:'-';$('page').textContent=s.pageCount?`${s.page}/${s.pageCount}`:'-';$('timer').textContent=s.timerEnabled?`${s.timerSeconds}s ON`:'OFF';$('timerButton').textContent=s.timerEnabled?'Timer OFF':'Timer ON';$('filename').textContent=s.filename||'No PDF open';if(s.timerSeconds)$('seconds').value=s.timerSeconds;if(s.adsSeconds)$('adsSeconds').value=s.adsSeconds;$('adsStatus').textContent=s.adsActive?`Playing ${s.adsIndex}/${s.adsCount}`:'Stopped';if($('rotateButton'))$('rotateButton').textContent=`Rotate ${s.rotation||0}°`;if($('adsRotateButton'))$('adsRotateButton').textContent=`Rotate Ads ${s.adsRotation||0}°`;if($('fullscreenButton'))$('fullscreenButton').textContent=s.fullscreen?'Exit Fullscreen':'Fullscreen';if($('adsScanButton'))$('adsScanButton').textContent=s.adsActive?'Rescan USB':'Scan USB';if($('adsStartButton'))$('adsStartButton').textContent=s.adsActive?'Restart Loop':'Start loop';if($('adsStopButton'))$('adsStopButton').disabled=!s.adsActive}
-async function refresh(){if(!token)return;try{show(await req('status'))}catch(e){if(e.message.toLowerCase().includes('login')||e.message==='Not found'){localStorage.removeItem('nvCmsToken');location.reload()}else say(e.message,true,'message',false)}}
-async function sendViewerAction(type,payload={},silent=false){if(busy)return;busy=true;try{await req('command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,payload})});await refresh();if(!silent)say('Applied on TV.')}catch(e){say(e.message,true)}finally{busy=false}}
-async function uploadPdfs(){let files=[...$('pdfs').files];if(!files.length)return say('Select PDF file(s).',true);busy=true;try{const uploadOne=async(file)=>{let f=new FormData();f.append('filename',file.name);f.append('file',file,file.name);await req('upload',{method:'POST',body:f})};await Promise.all(files.map(uploadOne));$('pdfs').value='';await refresh();say('PDFs uploaded.')}catch(e){say(e.message,true)}finally{busy=false}}
-function clearLibrary(){if(confirm('Delete all saved PDFs from TV?'))sendViewerAction('clearLibrary')}
-document.querySelectorAll('[data-viewer-action]').forEach(button=>button.addEventListener('click',()=>sendViewerAction(button.dataset.viewerAction)));
-$('setSecondsButton').addEventListener('click',()=>sendViewerAction('timerSeconds',{seconds:+$('seconds').value}));$('setAdsSecondsButton').addEventListener('click',()=>sendViewerAction('adsSeconds',{seconds:+$('adsSeconds').value}));$('reloadButton').addEventListener('click',()=>{if(confirm('Reload the TV app? This will restart the application.'))sendViewerAction('reloadApp')});$('loginButton').addEventListener('click',login);$('uploadButton').addEventListener('click',uploadPdfs);$('clearButton').addEventListener('click',clearLibrary);
-$('themeToggle').addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=next;localStorage.setItem('nvCmsTheme',next);$('themeToggle').textContent=next==='dark'?'☀':'☾'});
-if(token){$('loginPage').classList.add('hidden');$('cms').classList.remove('hidden');refresh()}setInterval(refresh,1000);$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
-// Keep a duration field stable while the operator is typing. Status polling
-// continues, but never overwrites the currently focused input.
-show=function(s){$('viewer').textContent=s.viewerOpen?'OPEN':'CLOSED';$('document').textContent=s.documentCount?`${s.documentIndex}/${s.documentCount}`:'-';$('page').textContent=s.pageCount?`${s.page}/${s.pageCount}`:'-';$('timer').textContent=s.timerEnabled?`${s.timerSeconds}s ON`:'OFF';$('timerButton').textContent=s.timerEnabled?'Timer OFF':'Timer ON';$('filename').textContent=s.filename||'No PDF open';if(s.timerSeconds&&document.activeElement!==$('seconds'))$('seconds').value=s.timerSeconds;if(s.adsSeconds&&document.activeElement!==$('adsSeconds'))$('adsSeconds').value=s.adsSeconds;$('adsStatus').textContent=s.adsActive?`Playing ${s.adsIndex}/${s.adsCount}`:'Stopped';if($('rotateButton'))$('rotateButton').textContent=`Rotate ${s.rotation||0}°`;if($('adsRotateButton'))$('adsRotateButton').textContent=`Rotate Ads ${s.adsRotation||0}°`;if($('fullscreenButton'))$('fullscreenButton').textContent=s.fullscreen?'Exit Fullscreen':'Fullscreen';if($('adsScanButton'))$('adsScanButton').textContent=s.adsActive?'Rescan USB':'Scan USB';if($('adsStartButton'))$('adsStartButton').textContent=s.adsActive?'Restart Loop':'Start loop';if($('adsStopButton'))$('adsStopButton').disabled=!s.adsActive};
-// Added programmatically so this CMS remains compatible with saved browser
-// copies of the older layout as well as the bundled layout.
-const pdfGrid=document.querySelector('.leftColumn .grid');if(pdfGrid){const openPdfButton=document.createElement('button');openPdfButton.className='primary';openPdfButton.textContent='Open PDFs';openPdfButton.addEventListener('click',()=>sendViewerAction('openPdf'));pdfGrid.prepend(openPdfButton)}
-const adsCard=document.querySelector('.adsCard');if(adsCard){adsCard.querySelector('h2').textContent='TV Ads loop';adsCard.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:12px"><input class="grow" id="adsFiles" type="file" accept="application/pdf,image/*,video/*,.mkv,.avi,.ts" multiple><button id="uploadAdsButton" class="primary">Upload Ads</button><button id="clearAdsButton" class="danger">Clear TV Ads</button></div><p class="muted">Uploads are saved in TV main storage <b>Ads</b> folder for offline playback. Pendrive Ads remain first priority.</p>');async function uploadAds(){let files=[...$("adsFiles").files];if(!files.length)return say("Select PDF, image, or video file(s).",true);busy=true;try{const CHUNK_SIZE=5*1024*1024;const uploadOne=async(file)=>{if(file.size>100*1024*1024){const uploadId=Date.now()+"-"+Math.random().toString(36).substr(2,9);const totalChunks=Math.ceil(file.size/CHUNK_SIZE);for(let i=0;i<totalChunks;i++){const start=i*CHUNK_SIZE;const end=Math.min(file.size,start+CHUNK_SIZE);const chunk=file.slice(start,end);let f=new FormData();f.append("uploadId",uploadId);f.append("chunkIndex",i);f.append("totalChunks",totalChunks);f.append("filename",file.name);f.append("fileSize",file.size);f.append("file",chunk,file.name+".part"+i);await req("ads-upload-chunk",{method:"POST",body:f});say(`Uploading ${file.name}: ${Math.round((i+1)/totalChunks*100)}%`)}}else{let f=new FormData();f.append("filename",file.name);f.append("file",file,file.name);await req("ads-upload",{method:"POST",body:f})}};await Promise.all(files.map(uploadOne));$("adsFiles").value="";await refresh();say("Ads uploaded to TV main storage and started.")}catch(e){say(e.message,true)}finally{busy=false}}$("uploadAdsButton").addEventListener("click",uploadAds);$("clearAdsButton").addEventListener("click",()=>{if(confirm("Delete all CMS-uploaded Ads from TV storage?"))sendViewerAction("clearAds")})}
-if(adsCard){const rotateAdsButton=document.createElement('button');rotateAdsButton.id='adsRotateButton';rotateAdsButton.textContent='Rotate Ads 0°';rotateAdsButton.addEventListener('click',()=>sendViewerAction('adsRotate'));const seekBackwardButton=document.createElement('button');seekBackwardButton.textContent='⏪ -10s';seekBackwardButton.addEventListener('click',()=>sendViewerAction('adsBackward',{seconds:10},true));const seekForwardButton=document.createElement('button');seekForwardButton.textContent='⏩ +10s';seekForwardButton.addEventListener('click',()=>sendViewerAction('adsForward',{seconds:10},true));adsCard.querySelector('.grid').append(rotateAdsButton,seekBackwardButton,seekForwardButton);adsCard.querySelector('.muted').textContent='Upload PDF, images, or videos to TV main storage Ads folder for offline playback. Pendrive Ads remain first priority.'}
-</script><script>
-// fetch does not expose upload progress. Replace the original Ads button with
-// an XMLHttpRequest version so operators can see the exact transfer percent.
-if(adsCard){const oldUploadButton=$('uploadAdsButton'),uploadButton=oldUploadButton.cloneNode(true);oldUploadButton.replaceWith(uploadButton);const uploadProgress=document.createElement('div');uploadProgress.id='adsUploadProgress';uploadProgress.className='hidden';uploadProgress.style.cssText='margin-top:12px';uploadProgress.innerHTML='<div style="height:12px;background:var(--surface);border:1px solid var(--line);border-radius:999px;overflow:hidden"><div id="adsUploadProgressFill" style="height:100%;width:0;background:var(--blue);transition:width .15s"></div></div><div id="adsUploadProgressText" class="muted" style="margin-top:6px"></div>';uploadButton.parentElement.insertAdjacentElement('afterend',uploadProgress);const progressFill=$('adsUploadProgressFill'),progressText=$('adsUploadProgressText');const setUploadProgress=(percent,text)=>{uploadProgress.classList.remove('hidden');progressFill.style.width=`${percent}%`;progressText.textContent=text};const CHUNK_SIZE=5*1024*1024;const uploadOneAd=(file,completed,total)=>new Promise((resolve,reject)=>{if(file.size>100*1024*1024){const uploadId=Date.now()+"-"+Math.random().toString(36).substr(2,9);const totalChunks=Math.ceil(file.size/CHUNK_SIZE);let currentChunk=0;const uploadChunk=async(chunkIndex)=>{const start=chunkIndex*CHUNK_SIZE;const end=Math.min(file.size,start+CHUNK_SIZE);const chunk=file.slice(start,end);const xhr=new XMLHttpRequest(),data=new FormData();data.append("uploadId",uploadId);data.append("chunkIndex",chunkIndex);data.append("totalChunks",totalChunks);data.append("filename",file.name);data.append("fileSize",file.size);data.append("file",chunk,file.name+".part"+chunkIndex);xhr.open('POST',api+'ads-upload-chunk');xhr.setRequestHeader('X-CMS-TOKEN',token);xhr.upload.onprogress=event=>{if(event.lengthComputable){const chunkPercent=Math.round((event.loaded/event.total)*100);const overallPercent=Math.min(100,Math.round(((completed+start+event.loaded)/total)*100));setUploadProgress(overallPercent,`Uploading ${file.name}: chunk ${chunkIndex+1}/${totalChunks} (${chunkPercent}%)`)}};xhr.onerror=()=>reject(Error('Upload connection failed. Keep the TV app and PC bridge connected.'));xhr.onload=()=>{let response={};try{response=JSON.parse(xhr.responseText)}catch(_){ }if(xhr.status>=200&&xhr.status<300){currentChunk++;if(currentChunk<totalChunks)uploadChunk(currentChunk);else resolve()}else reject(Error(response.error||'Upload failed'))};xhr.send(data)};uploadChunk(0)}else{const xhr=new XMLHttpRequest(),data=new FormData();data.append('filename',file.name);data.append('file',file,file.name);xhr.open('POST',api+'ads-upload');xhr.setRequestHeader('X-CMS-TOKEN',token);xhr.upload.onprogress=event=>{if(event.lengthComputable){const percent=Math.min(100,Math.round(((completed+event.loaded)/total)*100));setUploadProgress(percent,`Uploading ${file.name}: ${percent}%`)}};xhr.onerror=()=>reject(Error('Upload connection failed. Keep the TV app and PC bridge connected.'));xhr.onload=()=>{let response={};try{response=JSON.parse(xhr.responseText)}catch(_){ }if(xhr.status>=200&&xhr.status<300)resolve();else reject(Error(response.error||'Upload failed'))};xhr.send(data)}});uploadButton.addEventListener('click',async()=>{const files=[...$('adsFiles').files];if(!files.length)return say('Select PDF, image, or video file(s).',true);const total=files.reduce((sum,file)=>sum+file.size,0);let completed=0;busy=true;uploadButton.disabled=true;try{for(let index=0;index<files.length;index++){const file=files[index];await uploadOneAd(file,completed,total);completed+=file.size;setUploadProgress(Math.round((completed/total)*100),`Saving ${file.name} on TV (${index+1}/${files.length})`)}$('adsFiles').value='';setUploadProgress(100,'Upload complete. Ads saved in TV main storage.');await refresh();say('Ads uploaded to TV main storage and started.')}catch(error){say(error.message,true);progressText.textContent=`Upload stopped: ${error.message}`}finally{busy=false;uploadButton.disabled=false}})}
-</script><script>
-// Authenticated TV main-storage manager. File names are always assigned via
-// textContent below, never HTML, because they originate from TV storage.
-const storageColumn=document.querySelector('.leftColumn');
-let storagePath='';
-if(storageColumn){storageColumn.insertAdjacentHTML('beforeend','<section class="card" id="storageCard"><div class="adsTitle"><h2>TV Storage Manager</h2><span class="pill">Main storage</span></div><p class="muted">Create, rename or delete folders and upload, rename or delete files on TV main storage. Folder delete removes its contents.</p><div class="row"><button id="storageBackButton">← Back</button><b class="grow" id="storagePathLabel">TV storage</b><button id="storageNewFolderButton">New folder</button></div><div class="row" style="margin-top:12px"><input class="grow" id="storageFiles" type="file" multiple><button class="primary" id="storageUploadButton">Upload files</button></div><div id="storageProgress" class="muted" style="margin-top:10px"></div><div id="storageList" style="margin-top:12px;max-height:440px;overflow:auto;border-top:1px solid var(--line)"></div></section>');
-  const storageList=$('storageList'),storagePathLabel=$('storagePathLabel'),storageProgress=$('storageProgress');
-  const parentStoragePath=path=>{const bits=path.split('/').filter(Boolean);bits.pop();return bits.join('/')};
-  const formatBytes=value=>{if(!value)return '0 B';const units=['B','KB','MB','GB','TB'];const index=Math.min(units.length-1,Math.floor(Math.log(value)/Math.log(1024)));return `${(value/Math.pow(1024,index)).toFixed(index?1:0)} ${units[index]}`};
-  async function storageRequest(endpoint,body){return req(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-  function storageRow(item){const row=document.createElement('div');row.className='row';row.style.cssText='padding:10px 2px;border-bottom:1px solid var(--line);flex-wrap:nowrap';const open=document.createElement('button');open.style.cssText='min-height:38px;padding:7px 9px;text-align:left;overflow:hidden;text-overflow:ellipsis';open.textContent=item.folder?`📁 ${item.name}`:`📄 ${item.name}`;open.title=item.name;open.className=item.folder?'primary grow':'grow';open.addEventListener('click',()=>item.folder?loadStorage(item.path):null);const info=document.createElement('small');info.className='muted';info.style.whiteSpace='nowrap';info.textContent=item.folder?'Folder':formatBytes(item.size);const rename=document.createElement('button');rename.style.cssText='min-height:38px;padding:7px 9px';rename.textContent='Rename';rename.addEventListener('click',()=>renameStorageItem(item));const remove=document.createElement('button');remove.className='danger';remove.style.cssText='min-height:38px;padding:7px 9px';remove.textContent='Delete';remove.addEventListener('click',()=>deleteStorageItem(item));row.append(open,info,rename,remove);return row}
-  async function loadStorage(path=storagePath){if(!token)return;busy=true;try{const data=await req(`storage/list?path=${encodeURIComponent(path)}`);storagePath=data.path||'';storagePathLabel.textContent=storagePath?`TV storage / ${storagePath}`:'TV main storage';$('storageBackButton').disabled=!storagePath;storageList.replaceChildren();if(!data.items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='This folder is empty.';storageList.append(empty)}else data.items.forEach(item=>storageList.append(storageRow(item)));if(data.truncated){const notice=document.createElement('p');notice.className='muted';notice.textContent='Only the first 500 items are shown.';storageList.append(notice)}}catch(error){say(error.message,true)}finally{busy=false}}
-  async function createStorageFolder(){const name=prompt('New folder name:');if(name===null)return;busy=true;try{await storageRequest('storage/folder',{action:'create',path:storagePath,name});await loadStorage();say('Folder created on TV.')}catch(error){say(error.message,true)}finally{busy=false}}
-  async function renameStorageItem(item){const name=prompt(`New name for ${item.name}:`,item.name);if(name===null||name===item.name)return;busy=true;try{await storageRequest(item.folder?'storage/folder':'storage/file',{action:'rename',path:item.path,name});await loadStorage();say('Renamed on TV.')}catch(error){say(error.message,true)}finally{busy=false}}
-  async function deleteStorageItem(item){const note=item.folder?' This deletes all files inside it.':'';if(!confirm(`Delete ${item.name}?${note}`))return;busy=true;try{await storageRequest(item.folder?'storage/folder':'storage/file',{action:'delete',path:item.path});await loadStorage();say('Deleted from TV.')}catch(error){say(error.message,true)}finally{busy=false}}
-  const uploadStorageFile=(file,done,total)=>new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest(),data=new FormData();data.append('path',storagePath);data.append('filename',file.name);data.append('file',file,file.name);xhr.open('POST',api+'storage/upload');xhr.setRequestHeader('X-CMS-TOKEN',token);xhr.upload.onprogress=event=>{if(event.lengthComputable){const percent=Math.round(Math.min(100,(done+event.loaded)*100/total));storageProgress.textContent=`Uploading ${file.name}: ${percent}%`}};xhr.onerror=()=>reject(Error('Upload connection failed.'));xhr.onload=()=>{let response={};try{response=JSON.parse(xhr.responseText)}catch(_){}if(xhr.status>=200&&xhr.status<300)resolve();else reject(Error(response.error||'Upload failed'))};xhr.send(data)});
-  async function uploadStorageFiles(){const files=[...$('storageFiles').files];if(!files.length)return say('Select file(s) to upload.',true);const total=files.reduce((sum,file)=>sum+file.size,0);let done=0;busy=true;$('storageUploadButton').disabled=true;try{const uploadOne=async(file,index)=>{await uploadStorageFile(file,0,file.size);storageProgress.textContent=`Saved ${file.name} (${index+1}/${files.length})`};await Promise.all(files.map(uploadOne));$('storageFiles').value='';storageProgress.textContent='Upload complete.';await loadStorage();say('Files uploaded to TV storage.')}catch(error){say(error.message,true);storageProgress.textContent=`Upload stopped: ${error.message}`}finally{busy=false;$('storageUploadButton').disabled=false}}
-  // File-manager layout follows the reference TV player: clickable
-  // breadcrumbs, file-type icons and drag a file/folder onto a folder to move.
-  let draggedStorageItem=null;
-  const storageIcon=name=>{const ext=(name.split('.').pop()||'').toLowerCase();if(/^(mp4|mkv|avi|mov|webm|m4v|mpeg|ts)$/.test(ext))return '[VIDEO]';if(/^(jpg|jpeg|png|gif|webp|bmp|heic)$/.test(ext))return '[IMAGE]';if(ext==='pdf')return '[PDF]';if(/^(mp3|wav|aac|m4a)$/.test(ext))return '[AUDIO]';if(/^(zip|rar|7z)$/.test(ext))return '[ZIP]';if(ext==='apk')return '[APK]';return '[FILE]'};
-  function renderStorageBreadcrumb(path){storagePathLabel.replaceChildren();const addCrumb=(text,target,last)=>{const crumb=document.createElement(last?'span':'button');crumb.textContent=text;if(!last){crumb.style.cssText='min-height:30px;padding:4px 7px';crumb.addEventListener('click',()=>loadStorage(target))}storagePathLabel.append(crumb)};addCrumb('TV storage','',!path);let current='';path.split('/').filter(Boolean).forEach((part,index,parts)=>{storagePathLabel.append(document.createTextNode(' / '));current=current?`${current}/${part}`:part;addCrumb(part,current,index===parts.length-1)})}
-  storageRow=function(item){const row=document.createElement('div');row.className='row';row.draggable=true;row.style.cssText='padding:10px 2px;border-bottom:1px solid var(--line);flex-wrap:nowrap;transition:background .15s';const open=document.createElement(item.folder?'button':'span');open.style.cssText='min-height:38px;padding:7px 9px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';open.textContent=item.folder?`[FOLDER] ${item.name}`:`${storageIcon(item.name)} ${item.name}`;open.title=item.name;if(item.folder){open.className='primary grow';open.addEventListener('click',()=>loadStorage(item.path))}else open.className='grow';const info=document.createElement('small');info.className='muted';info.style.whiteSpace='nowrap';info.textContent=item.folder?'Folder':formatBytes(item.size);const rename=document.createElement('button');rename.style.cssText='min-height:38px;padding:7px 9px';rename.textContent='Rename';rename.addEventListener('click',()=>renameStorageItem(item));const remove=document.createElement('button');remove.className='danger';remove.style.cssText='min-height:38px;padding:7px 9px';remove.textContent='Delete';remove.addEventListener('click',()=>deleteStorageItem(item));row.append(open,info,rename,remove);row.addEventListener('dragstart',event=>{draggedStorageItem=item;row.style.opacity='.45';event.dataTransfer.effectAllowed='move'});row.addEventListener('dragend',()=>{draggedStorageItem=null;row.style.opacity='1';row.style.background=''});if(item.folder){row.addEventListener('dragover',event=>{if(!draggedStorageItem||draggedStorageItem.path===item.path)return;event.preventDefault();event.dataTransfer.dropEffect='move';row.style.background='var(--surface)'});row.addEventListener('dragleave',()=>{row.style.background=''});row.addEventListener('drop',event=>{event.preventDefault();row.style.background='';if(draggedStorageItem&&draggedStorageItem.path!==item.path)moveStorageItem(draggedStorageItem,item)})}return row};
-  loadStorage=async function(path=storagePath){if(!token)return;busy=true;try{const data=await req(`storage/list?path=${encodeURIComponent(path)}`);storagePath=data.path||'';renderStorageBreadcrumb(storagePath);$('storageBackButton').disabled=!storagePath;storageList.replaceChildren();if(!data.items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='This folder is empty.';storageList.append(empty)}else data.items.forEach(item=>storageList.append(storageRow(item)));if(data.truncated){const notice=document.createElement('p');notice.className='muted';notice.textContent='Only the first 500 items are shown.';storageList.append(notice)}}catch(error){say(error.message,true)}finally{busy=false}};
-  async function moveStorageItem(source,target){if(busy)return;busy=true;try{await storageRequest('storage/move',{sourcePath:source.path,targetPath:target.path});await loadStorage();say(`${source.name} moved into ${target.name}.`)}catch(error){say(error.message,true)}finally{busy=false}}
-  document.querySelector('#storageCard p').textContent='Main TV storage manager. Drag a file or folder onto a folder to move it. Folder delete removes its contents.';
-  $('storageBackButton').addEventListener('click',()=>loadStorage(parentStoragePath(storagePath)));$('storageNewFolderButton').addEventListener('click',createStorageFolder);$('storageUploadButton').addEventListener('click',uploadStorageFiles);
-  const cmsLogin=login;login=async()=>{await cmsLogin();if(token)loadStorage(storagePath)};if(token)loadStorage();
-}
-</script><style>
-/* Distinct work areas: the accent remains clear in both dark and light theme. */
-.pdfCard,.usbCard,.storageManagerCard{border-top-width:4px;overflow:hidden;transition:background .2s,border-color .2s,box-shadow .2s}.pdfCard{border-color:#5c8dff;background:linear-gradient(135deg,#192b55 0%,var(--card) 58%);box-shadow:0 9px 26px #2459bb30}.usbCard{border-color:#16b99a;background:linear-gradient(135deg,#123f40 0%,var(--card) 58%);box-shadow:0 9px 26px #0b9d8230}.storageManagerCard{border-color:#b879f5;background:linear-gradient(135deg,#38214e 0%,var(--card) 58%);box-shadow:0 9px 26px #9a54d830}.pdfCard h2::before,.usbCard h2::before,.storageManagerCard h2::before{display:inline-grid;place-items:center;width:25px;height:25px;margin-right:8px;border-radius:7px;font-size:13px;color:#fff}.pdfCard h2::before{content:'PDF';background:#4679ed}.usbCard h2::before{content:'ADS';background:#099b81}.storageManagerCard h2::before{content:'TV';background:#9149d5}:root[data-theme="light"] .pdfCard{background:linear-gradient(135deg,#e1ecff,var(--card) 58%);box-shadow:0 9px 26px #2459bb18}:root[data-theme="light"] .usbCard{background:linear-gradient(135deg,#d8f6ee,var(--card) 58%);box-shadow:0 9px 26px #0b9d8218}:root[data-theme="light"] .storageManagerCard{background:linear-gradient(135deg,#f1e4ff,var(--card) 58%);box-shadow:0 9px 26px #9a54d818}.storageManagerCard #storagePathLabel{display:flex;align-items:center;gap:4px;min-width:190px;overflow:auto;white-space:nowrap}.storageManagerCard #storageList{border-radius:10px;padding:0 10px;background:#0000000a}.cmsNoticeBackdrop{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:#07111bb5;backdrop-filter:blur(5px)}.cmsNoticeDialog{width:min(100%,430px);padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 24px 65px #0008;text-align:center}.cmsNoticeIcon{display:grid;place-items:center;width:54px;height:54px;margin:0 auto 14px;border-radius:50%;background:#168a5c;color:#fff;font-size:28px;font-weight:900}.cmsNoticeDialog.error .cmsNoticeIcon{background:#c63b4b}.cmsNoticeDialog h2{margin:0 0 8px;font-size:22px}.cmsNoticeDialog p{margin:0 0 20px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}.cmsNoticeDialog button{min-width:120px}.cmsNoticeDialog.error button{background:var(--red)}@media(max-width:700px){.dashboard{gap:12px}.topbar{margin-bottom:12px}.card{padding:14px}.row{align-items:stretch}.row .grow{min-width:100%}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.storageManagerCard #storagePathLabel{order:3;min-width:100%;width:100%}.storageManagerCard #storageList .row{gap:6px;flex-wrap:wrap!important}.storageManagerCard #storageList .grow{min-width:0;width:auto;flex:1 1 62%}.storageManagerCard #storageList small{margin-left:auto}.cmsNoticeDialog{padding:20px}}
-</style><script>
-// A consistent modal result makes every CMS action easy to understand on a
-// phone as well as desktop. Background status polling deliberately skips it.
-const noticeRoot=document.createElement('div');noticeRoot.className='cmsNoticeBackdrop hidden';noticeRoot.innerHTML='<div class="cmsNoticeDialog" role="alertdialog" aria-modal="true"><div class="cmsNoticeIcon"></div><h2></h2><p></p><button type="button">OK</button></div>';document.body.append(noticeRoot);const noticeDialog=noticeRoot.firstElementChild;let noticeTimer=null;function showCmsNotice(text,bad){clearTimeout(noticeTimer);noticeDialog.classList.toggle('error',!!bad);noticeDialog.querySelector('.cmsNoticeIcon').textContent=bad?'!':'✓';noticeDialog.querySelector('h2').textContent=bad?'Action failed':'Action completed';noticeDialog.querySelector('p').textContent=text;noticeRoot.classList.remove('hidden');if(!bad)noticeTimer=setTimeout(()=>noticeRoot.classList.add('hidden'),4200)}noticeDialog.querySelector('button').addEventListener('click',()=>noticeRoot.classList.add('hidden'));noticeRoot.addEventListener('click',event=>{if(event.target===noticeRoot)noticeRoot.classList.add('hidden')});const inlineSay=say;say=(text,bad=false,target='message',popup=true)=>{inlineSay(text,bad,target);if(popup)showCmsNotice(text,bad)};
-const pdfCard=$('pdfs')?.closest('.card');if(pdfCard)pdfCard.classList.add('pdfCard');if(adsCard)adsCard.classList.add('usbCard');$('storageCard')?.classList.add('storageManagerCard');
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:,">
+  <title>NV TV CMS</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070c14; --panel: #0d1623; --panel2: #111e2d; --line: #243448;
+      --text: #edf5f7; --muted: #92a5b5; --accent: #45d6bd; --accent2: #8ce8d8;
+      --good: #42d3a1; --warn: #f0bd62; --bad: #ff7181; --shadow: 0 20px 55px #02070e66;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #eef3f5; --panel: #ffffff; --panel2: #f4f8f8; --line: #d6e1e4;
+      --text: #152631; --muted: #617583; --accent: #087f70; --accent2: #075f55;
+      --good: #087f60; --warn: #93620a; --bad: #bd3445; --shadow: 0 18px 45px #18323a12;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 78% -18%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 38%), var(--bg); color: var(--text); font: 13px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; }
+    button, input { font: inherit; }
+    button { min-height: 38px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: linear-gradient(180deg, color-mix(in srgb, var(--panel2) 92%, white 8%), var(--panel2)); font-weight: 650; cursor: pointer; transition: border-color .16s, background .16s, transform .16s, box-shadow .16s; }
+    button:hover { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); transform: translateY(-1px); }
+    button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 48%, transparent); outline-offset: 2px; }
+    button:disabled { cursor: wait; opacity: .55; }
+    button.primary { color: #06231f; background: linear-gradient(135deg, var(--accent2), var(--accent)); border-color: var(--accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 20%, transparent); }
+    button.danger { color: #fff; background: linear-gradient(135deg, #c74a59, #a72f42); border-color: #ca5260; }
+    input { min-height: 38px; width: 100%; padding: 7px 11px; color: var(--text); background: color-mix(in srgb, var(--bg) 84%, var(--panel)); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+    input[type="checkbox"] { width: 19px; min-height: 19px; height: 19px; accent-color: var(--accent); }
+    input[type="file"] { padding: 7px; }
+    .hidden { display: none !important; }
+    .login-screen { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .login-card { width: min(100%, 390px); padding: 26px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
+    .login-card h1 { margin: 0 0 4px; font-size: 26px; }
+    .login-card p, .muted { color: var(--muted); }
+    .login-card img { display: block; width: 150px; height: 150px; margin: 18px auto 8px; border-radius: 10px; background: #fff; }
+    .address { margin: 0 0 16px; text-align: center; overflow-wrap: anywhere; color: var(--accent2); font-weight: 650; }
+    .login-card button { width: 100%; margin-top: 10px; }
+    .shell { width: 100%; max-width: none; margin: 0; padding: clamp(18px, 2vw, 34px) clamp(20px, 2.8vw, 52px); }
+    #cms { display: grid; grid-template-columns: minmax(290px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+    #cms > .topbar, #cms > #playbackPanel, #cms > #message { grid-column: 1 / -1; }
+    #cms > .topbar { grid-row: 1; margin: 0; }
+    #cms > #playbackPanel { grid-row: 2; margin: 0; }
+    #cms > #devicesPanel { grid-column: 1; grid-row: 3; min-width: 0; margin: 0; position: sticky; top: 12px; }
+    #cms > #workspace { grid-column: 2; grid-row: 3; min-width: 0; margin: 0; }
+    #cms > #message { grid-row: 4; margin: 0; }
+    .topbar { display: flex; align-items: center; gap: 10px; min-height: 58px; margin-bottom: 0; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+    .brand { flex: 1; min-width: 0; }
+    .brand h1 { margin: 0; font-size: clamp(21px, 1.7vw, 27px); letter-spacing: -.035em; font-weight: 760; }
+    .brand p { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin: 5px 0 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); overflow-wrap: anywhere; font-size: 10px; }
+    .brand p::before { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px color-mix(in srgb, var(--good) 65%, transparent); content: ""; }
+    .icon-button { min-width: 42px; width: 42px; min-height: 42px; padding: 7px; font-size: 16px; border-radius: 12px; }
+    .panel { min-width: 0; padding: clamp(15px, 1.35vw, 21px); border: 1px solid var(--line); border-radius: 17px; background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 94%, white 6%), var(--panel)); box-shadow: var(--shadow); }
+    .panel + .panel { margin-top: 16px; }
+    .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .panel-heading h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; font-weight: 720; }
+    .panel-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    #devicesPanel .panel-heading { display: block; }
+    #devicesPanel .toolbar { margin-top: 14px; }
+    #devicesPanel .selection-bar { margin-top: 12px; }
+    #playbackPanel { border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 7%, var(--panel)), var(--panel) 56%); }
+    #playbackPanel { padding: 12px 16px; }
+    #playbackPanel .panel-heading { align-items: center; margin-bottom: 8px; }
+    #playbackPanel .panel-heading h2 { font-size: 15px; }
+    #playbackPanel .panel-heading p { font-size: 11px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .toolbar button { min-height: 38px; padding: 7px 11px; }
+    .device-grid { display: grid; grid-template-columns: 1fr; align-content: start; gap: 8px; max-height: 72vh; padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; }
+    .device-card { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, var(--panel2), color-mix(in srgb, var(--panel2) 88%, var(--bg))); }
+    .device-card.selected { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent), 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+    .device-top { display: flex; align-items: flex-start; gap: 10px; }
+    .device-check { display: flex; align-items: center; min-height: 28px; }
+    .device-main { flex: 1; min-width: 0; }
+    .device-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 750; }
+    .device-address { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .badge::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+    .badge.online { color: var(--good); }
+    .badge.offline { color: var(--warn); }
+    .device-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .device-view { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .device-actions { display: flex; align-items: center; gap: 7px; margin-top: 10px; }
+    .device-actions button { min-height: 36px; padding: 6px 10px; }
+    .connect-form { display: flex; gap: 7px; margin-top: 10px; }
+    .connect-form input { min-width: 0; }
+    .selection-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+    .selection-count { color: var(--muted); font-size: 12px; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .summary-item { min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--panel2) 72%, transparent); }
+    .summary-item span { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .075em; font-weight: 700; }
+    .summary-item strong { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(15px, 1.1vw, 18px); letter-spacing: -.025em; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 20px; align-items: start; margin-top: 0; }
+    .column { display: grid; gap: 16px; min-width: 0; }
+    .column .panel { margin: 0; }
+    .button-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 9px; }
+    .field-row { display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: 8px; margin-top: 11px; }
+    .field-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .status-strip { min-height: 24px; margin: 14px 2px 0; color: var(--muted); overflow-wrap: anywhere; }
+    .status-strip.good { color: var(--good); }
+    .status-strip.bad { color: var(--bad); }
+    .storage-path { min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
+    .storage-devices { display: grid; gap: 12px; }
+    .storage-device-card { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel2); }
+    .storage-device-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+    .storage-device-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .storage-device-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .storage-device-toolbar button { min-height: 36px; padding: 6px 9px; font-size: 12px; }
+    .storage-device-toolbar input[type="file"] { flex: 1 1 160px; min-width: 130px; min-height: 36px; padding: 4px; font-size: 12px; }
+    .storage-list { display: grid; gap: 7px; max-height: 355px; margin-top: 12px; padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; }
+    .storage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+    .storage-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+    .storage-size { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .storage-row button { min-height: 34px; padding: 5px 9px; font-size: 13px; }
+    .progress-track { height: 9px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: var(--panel2); }
+    .progress-fill { width: 0; height: 100%; background: var(--accent); transition: width .15s; }
+    .toast { position: fixed; right: 18px; bottom: 18px; z-index: 10; width: min(440px, calc(100% - 36px)); padding: 14px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+    .toast.error { border-color: var(--bad); }
+    .empty { padding: 18px 10px; color: var(--muted); text-align: center; }
+    @media (max-width: 1000px) {
+      #cms { grid-template-columns: 1fr; }
+      #cms > .topbar, #cms > #playbackPanel, #cms > #devicesPanel, #cms > #workspace, #cms > #message { grid-column: 1; }
+      #cms > #devicesPanel { position: static; }
+      #cms > #workspace { grid-row: 4; }
+      #cms > #message { grid-row: 5; }
+      .workspace { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 620px) {
+      .shell { padding: 12px; }
+      .storage-list { max-height: 285px; }
+      .topbar { flex-wrap: wrap; }
+      .topbar .brand { flex-basis: calc(100% - 110px); }
+      .panel-heading { flex-direction: column; }
+      .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .field-row { grid-template-columns: 1fr; }
+      .storage-row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px; padding: 5px; }
+      .storage-size { display: none; }
+      .storage-row button { min-height: 32px; padding: 4px 6px; font-size: 11px; }
+    }
+    @media (max-width: 380px) { .button-grid { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <section id="loginPage" class="login-screen">
+    <div class="login-card">
+      <h1>NV TV CMS</h1>
+      <p>Sign in to manage this TV and connected TVs.</p>
+      <img src="/api/qr.png" alt="TV CMS address QR code">
+      <div id="loginHost" class="address"></div>
+      <form id="loginForm">
+        <input id="password" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter password" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <div id="loginMessage" class="status-strip" role="status"></div>
+    </div>
+  </section>
+
+  <main id="cms" class="shell hidden">
+    <header class="topbar">
+      <div class="brand"><h1>NV TV Control</h1><p id="host"></p></div>
+      <button id="reloadButton" class="icon-button" type="button" title="Restart this TV app" aria-label="Restart this TV app">↻</button>
+      <button id="themeToggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme">☼</button>
+    </header>
+
+    <section id="devicesPanel" class="panel" aria-labelledby="devicesTitle">
+      <div class="panel-heading">
+        <div><h2 id="devicesTitle">TVs on this network</h2><p>Connect to a TV to control it. Select one or more connected TVs below.</p></div>
+        <div class="toolbar"><button id="refreshDevicesButton" type="button">Refresh list</button><button id="selectAllButton" type="button">Select all connected</button><button id="clearSelectionButton" type="button">Clear selection</button></div>
+      </div>
+      <div class="selection-bar"><span id="selectionCount" class="selection-count">Loading devices…</span><span id="discoveryNote" class="muted"></span></div>
+      <div id="deviceList" class="device-grid"><div class="empty">Looking for TVs on the local network…</div></div>
+    </section>
+
+    <section id="playbackPanel" class="panel" aria-label="Selected TV status">
+      <div class="panel-heading"><div><h2>Playback status</h2><p>Each connected TV reports its own current state.</p></div></div>
+      <div class="summary">
+        <div class="summary-item"><span>Selected TVs</span><strong id="summarySelected">0</strong></div>
+        <div class="summary-item"><span>Playing</span><strong id="summaryPlaying">0</strong></div>
+        <div class="summary-item"><span>PDF / Ads</span><strong id="summaryMedia">—</strong></div>
+        <div class="summary-item"><span>Last action</span><strong id="summaryAction">None</strong></div>
+      </div>
+    </section>
+
+    <div id="workspace" class="workspace">
+      <div class="column">
+
+
+        <section class="panel">
+          <div class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div></div>
+          <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
+        </section>
+      </div>
+
+      <div class="column">
+        <section class="panel">
+          <div class="panel-heading"><div><h2>Ads playback</h2><p>USB Ads are preferred when present. CMS uploads copy to every selected TV.</p></div><span id="adsStatus" class="badge offline">Stopped</span></div>
+          <div class="button-grid">
+            <button data-command="adsScan">Scan Ads</button><button data-command="adsStart" class="primary">Start loop</button>
+            <button data-command="adsPrevious">Previous ad</button><button data-command="adsNext">Next ad</button>
+            <button id="adsRotateButton" data-command="adsRotate">Rotate Ads 0°</button><button data-command="adsStop" class="danger">Stop Ads</button>
+            <button data-command="adsBackward">Video −10s</button><button data-command="adsForward">Video +10s</button>
+            <button data-command="clearAds" class="danger">Clear CMS Ads</button>
+          </div>
+          <div class="field-row"><input id="adsSeconds" type="number" min="1" max="3600" value="10" aria-label="Ads image and PDF duration in seconds"><button id="setAdsSecondsButton" type="button">Set Ads duration</button></div>
+          <div class="field-row"><input id="adsFiles" type="file" accept="application/pdf,image/*,video/*,.mkv,.avi,.ts" multiple aria-label="Choose Ads files"><button id="uploadAdsButton" class="primary" type="button">Upload Ads</button></div>
+          <div class="progress-track hidden" id="adsProgressTrack"><div class="progress-fill" id="adsProgressFill"></div></div>
+          <div id="adsProgressText" class="field-note"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading"><div><h2>PDF library</h2><p>Upload to the selected TVs, then open or control their local playlists.</p></div></div>
+          <div class="field-row"><input id="pdfs" type="file" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files"><button id="uploadButton" class="primary" type="button">Upload PDFs</button></div>
+          <div class="button-grid" style="margin-top:12px">
+            <button data-command="openPdf">Open PDFs</button><button data-command="previous">Previous page</button>
+            <button data-command="next">Next page</button><button id="rotateButton" data-command="rotate">Rotate 0°</button>
+            <button id="fullscreenButton" data-command="fullscreen">Fullscreen</button><button id="timerButton" data-command="timer">Timer OFF</button>
+            <button class="danger" data-command="clearLibrary">Clear PDF library</button>
+          </div>
+          <div class="field-row"><input id="seconds" type="number" min="1" max="3600" value="5" aria-label="PDF page duration in seconds"><button id="setSecondsButton" type="button">Set page duration</button></div>
+          <p class="field-note">PDF libraries stay on their own TVs. Uploading to multiple selected TVs copies the PDFs to each one.</p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading"><div><h2>How multi-TV control works</h2><p>Discovery is local to this network.</p></div></div>
+          <p class="muted">Connect each TV once with its own password. This browser remembers connected TVs across app restarts. Select the TVs you want, then use the controls above. Results are reported for each TV.</p>
+          <p class="muted">If a TV is missing, check that its app is open, both TVs are on the same network, and the router allows devices to communicate with each other.</p>
+        </section>
+      </div>
+    </div>
+    <div id="message" class="status-strip" role="status" aria-live="polite"></div>
+  </main>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const api = '/api/';
+      const TOKEN_KEY = 'nvCmsToken';
+      const PEER_TOKEN_KEY = 'nvCmsPeerTokens';
+      const SELECTED_KEY = 'nvCmsSelectedDevices';
+      let token = localStorage.getItem(TOKEN_KEY) || '';
+      let peerTokens = readObject(PEER_TOKEN_KEY);
+      let devices = [];
+      let selectedIds = new Set(readArray(SELECTED_KEY));
+      let statuses = {};
+      let busy = false;
+      let refreshing = false;
+      let toastTimer = null;
+      const storagePaths = Object.create(null);
+      let storageTargetSignature = '';
+      let currentDeviceId = '';
+
+      function readObject(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
+      function readArray(key) { try { return JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { return []; } }
+      function savePeerTokens() { localStorage.setItem(PEER_TOKEN_KEY, JSON.stringify(peerTokens)); }
+      function saveSelection() { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selectedIds])); }
+      function say(message, bad = false, target = 'message') {
+        const node = $(target); node.textContent = message; node.classList.toggle('bad', bad); node.classList.toggle('good', !bad && !!message);
+      }
+      function notify(message, bad = false) {
+        const node = $('toast'); node.textContent = message; node.classList.toggle('error', bad); node.classList.remove('hidden');
+        clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.add('hidden'), bad ? 8000 : 3800);
+      }
+      function apiUrl(device, path) {
+        if (device.self) return api + path;
+        let host = device.address || '';
+        if (!host.trim()) throw new Error('No network address is available for this TV. Refresh the device list and try again.');
+        if (host.includes(':') && !host.startsWith('[')) host = `[${host.replace(/%/g, '%25')}]`;
+        return `http://${host}:${device.port || 8081}/api/${path}`;
+      }
+      function deviceToken(device) { return device.self ? token : peerTokens[device.id]; }
+      function compatible(device) { return device.self || Number(device.protocolVersion) === 1; }
+      function deviceConnected(device) { return Boolean(device.online && deviceToken(device) && compatible(device)); }
+      async function request(device, path, options = {}) {
+        const headers = { ...(options.headers || {}) };
+        const auth = deviceToken(device);
+        if (auth) headers['X-CMS-TOKEN'] = auth;
+        const response = await fetch(apiUrl(device, path), { ...options, headers, cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          if (device.self) {
+            localStorage.removeItem(TOKEN_KEY); token = ''; location.reload();
+          } else {
+            delete peerTokens[device.id]; savePeerTokens(); renderDevices();
+          }
+        }
+        if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+        return data;
+      }
+      async function localRequest(path, options = {}) { return request({ self: true }, path, options); }
+      function currentDevice() { return devices.find((d) => d.id === currentDeviceId) || { self: true, id: currentDeviceId }; }
+      function connectedDevices() { return devices.filter(deviceConnected); }
+      function selectedDevices() { return devices.filter((d) => selectedIds.has(d.id) && deviceConnected(d)); }
+      function formatAddress(device) { if (device.self) return location.host; const host = String(device.address || ''); return `${host.includes(':') ? `[${host}]` : host}:${device.port}`; }
+      function formatCount(value) { return Number.isFinite(value) ? String(value) : '—'; }
+
+      function setTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        localStorage.setItem('nvCmsTheme', theme);
+        $('themeToggle').textContent = theme === 'dark' ? '☼' : '☾';
+      }
+      setTheme(localStorage.getItem('nvCmsTheme') || 'dark');
+      $('host').textContent = location.origin;
+      $('loginHost').textContent = location.origin;
+
+      async function login(event) {
+        if (event) event.preventDefault();
+        try {
+          const password = $('password').value.trim();
+          if (!/^\d+$/.test(password)) throw new Error('Enter a numeric password.');
+          const data = await fetch(api + 'login', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password }),
+          }).then(async (response) => {
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(body.error || 'Login failed.');
+            return body;
+          });
+          token = data.token; localStorage.setItem(TOKEN_KEY, token); $('password').value = '';
+          $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
+          await initialize();
+        } catch (error) { say(error.message, true, 'loginMessage'); }
+      }
+
+      function renderDevices() {
+        const list = $('deviceList');
+        const activeInput = document.activeElement;
+        const peerEdit = activeInput?.dataset?.peerPasswordFor ? {
+          id: activeInput.dataset.peerPasswordFor,
+          value: activeInput.value,
+          start: activeInput.selectionStart,
+          end: activeInput.selectionEnd,
+        } : null;
+        if (!devices.length) {
+          list.innerHTML = '<div class="empty">No TVs found yet. Check the network, then refresh.</div>';
+          $('selectionCount').textContent = 'No devices discovered'; $('summarySelected').textContent = '0'; return;
+        }
+        list.replaceChildren();
+        let connectedSelected = 0;
+        for (const device of devices) {
+          const isCompatible = compatible(device);
+          const connected = deviceConnected(device);
+          const selected = selectedIds.has(device.id) && connected;
+          if (selected) connectedSelected++;
+          const card = document.createElement('article'); card.className = `device-card${selected ? ' selected' : ''}`;
+          const top = document.createElement('div'); top.className = 'device-top';
+          const checkWrap = document.createElement('label'); checkWrap.className = 'device-check'; checkWrap.title = connected ? 'Select this TV' : 'Connect to this TV before selecting';
+          const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selected; check.disabled = !connected;
+          check.setAttribute('aria-label', `Select ${device.name}`);
+          check.addEventListener('change', () => {
+            if (check.checked) selectedIds.add(device.id); else selectedIds.delete(device.id);
+            saveSelection(); renderDevices(); updateSummary(); renderStoragePanels();
+          });
+          checkWrap.append(check);
+          const main = document.createElement('div'); main.className = 'device-main';
+          const name = document.createElement('span'); name.className = 'device-name'; name.textContent = device.name || 'NV TV';
+          const address = document.createElement('span'); address.className = 'device-address'; address.textContent = formatAddress(device);
+          main.append(name, address);
+          const badge = document.createElement('span'); badge.className = `badge ${connected ? 'online' : 'offline'}`;
+          badge.textContent = device.self ? 'This TV' : !device.online ? 'Offline' : !isCompatible ? 'Update required' : connected ? 'Connected' : 'Connect';
+          top.append(checkWrap, main, badge);
+          const statusRow = document.createElement('div'); statusRow.className = 'device-status';
+          const view = document.createElement('span'); view.className = 'device-view';
+          const status = statuses[device.id];
+          view.textContent = !connected ? `Protocol ${device.protocolVersion || '?'}` : status ? status.viewerOpen ? `${status.filename || (status.adsActive ? 'Ads' : 'Open')} · ${status.adsActive ? 'Ads' : 'Viewer'}` : 'Home' : 'Checking status…';
+          const version = document.createElement('span'); version.className = 'device-view'; version.textContent = device.appVersion ? `v${device.appVersion}` : '';
+          statusRow.append(view, version);
+          card.append(top, statusRow);
+          if (device.self) {
+            const actions = document.createElement('div'); actions.className = 'device-actions';
+            const localBadge = document.createElement('span'); localBadge.className = 'field-note'; localBadge.textContent = 'Current CMS host'; actions.append(localBadge); card.append(actions);
+          } else if (!device.online) {
+            const note = document.createElement('p'); note.className = 'field-note'; note.textContent = 'This TV is not reachable right now.'; card.append(note);
+          } else if (!isCompatible) {
+            const note = document.createElement('p'); note.className = 'field-note'; note.textContent = 'Update this TV app to connect.'; card.append(note);
+          } else if (connected) {
+            const actions = document.createElement('div'); actions.className = 'device-actions';
+            const disconnect = document.createElement('button'); disconnect.type = 'button'; disconnect.textContent = 'Disconnect';
+            disconnect.addEventListener('click', async () => {
+              disconnect.disabled = true;
+              try { await request(device, 'logout', { method: 'POST' }); } catch (_) { }
+              delete peerTokens[device.id]; selectedIds.delete(device.id); savePeerTokens(); saveSelection();
+              renderDevices(); updateSummary(); renderStoragePanels(); notify('Disconnected from ' + device.name + '.');
+            });
+            actions.append(disconnect); card.append(actions);
+          } else {
+            const form = document.createElement('form'); form.className = 'connect-form';
+            const input = document.createElement('input'); input.type = 'password'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.placeholder = 'This TV’s password'; input.setAttribute('aria-label', `Password for ${device.name}`); input.required = true;
+            const connect = document.createElement('button'); connect.className = 'primary'; connect.type = 'submit'; connect.textContent = 'Connect';
+            input.dataset.peerPasswordFor = device.id;
+            form.append(input, connect);
+            form.addEventListener('submit', async (event) => {
+              event.preventDefault(); connect.disabled = true;
+              const password = input.value.trim(); input.value = '';
+              try {
+                const result = await fetch(apiUrl(device, 'login'), {
+                  method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ password }),
+                }).then(async (response) => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || 'Could not connect to this TV.'); return body; });
+                peerTokens[device.id] = result.token; savePeerTokens(); selectedIds.add(device.id); saveSelection();
+                await refreshStatuses(); renderDevices(); updateSummary(); await renderStoragePanels(); notify(`Connected to ${device.name}.`);
+              } catch (error) { notify(`${device.name}: ${error.message}`, true); }
+              finally { connect.disabled = false; }
+            });
+            card.append(form);
+          }
+          list.append(card);
+        }
+        $('selectionCount').textContent = `${connectedSelected} selected · ${connectedDevices().length} connected · ${devices.length} found`;
+        $('summarySelected').textContent = String(connectedSelected);
+        const cards = [...list.querySelectorAll('.device-card')];
+        const visibleCards = cards.slice(0, 10);
+        const rowGap = Number.parseFloat(getComputedStyle(list).rowGap) || 0;
+        const tenCardHeight = visibleCards.reduce((height, card) => height + card.offsetHeight, 0)
+          + Math.max(0, visibleCards.length - 1) * rowGap;
+        list.style.maxHeight = `${Math.min(tenCardHeight, window.innerHeight * 0.72)}px`;
+        if (peerEdit) {
+          const restoredInput = [...list.querySelectorAll('input[data-peer-password-for]')]
+            .find((input) => input.dataset.peerPasswordFor === peerEdit.id);
+          if (restoredInput) {
+            restoredInput.value = peerEdit.value;
+            restoredInput.focus();
+            if (peerEdit.start !== null && peerEdit.end !== null) restoredInput.setSelectionRange(peerEdit.start, peerEdit.end);
+          }
+        }
+      }
+
+      function updateSummary() {
+        const targets = selectedDevices();
+        $('summarySelected').textContent = String(targets.length);
+        const active = targets.map((device) => statuses[device.id]).filter(Boolean);
+        $('summaryPlaying').textContent = String(active.filter((s) => s.viewerOpen).length);
+        const pdfs = active.filter((s) => s.viewerOpen && !s.adsActive).length;
+        const ads = active.filter((s) => s.adsActive).length;
+        $('summaryMedia').textContent = `${pdfs} PDF · ${ads} Ads`;
+      }
+
+      async function refreshDevices() {
+        if (!token) return;
+        try {
+          const data = await localRequest('devices');
+          const discovered = Array.isArray(data.devices) ? data.devices : [];
+          devices = await Promise.all(discovered.map(async (device) => {
+            if (device.self) return { ...device, online: true };
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 2500);
+            try {
+              const response = await fetch(apiUrl(device, 'device-info'), { mode: 'cors', cache: 'no-store', signal: controller.signal });
+              const info = await response.json().catch(() => ({}));
+              if (!response.ok || info.id !== device.id) return { ...device, online: false };
+              return { ...device, ...info, address: device.address || info.address || '', self: false, online: true };
+            } catch (_) { return { ...device, online: false }; }
+            finally { clearTimeout(timeout); }
+          }));
+          currentDeviceId = data.deviceId || devices.find((d) => d.self)?.id || '';
+          const known = new Set(devices.map((d) => d.id));
+          if (!selectedIds.size && currentDeviceId) selectedIds.add(currentDeviceId);
+          for (const id of [...selectedIds]) if (!known.has(id) && !peerTokens[id]) selectedIds.delete(id);
+          $('discoveryNote').textContent = data.discoveryAvailable ? 'Auto discovery active' : 'Auto discovery unavailable on this TV';
+          saveSelection(); renderDevices(); updateSummary(); await renderStoragePanels();
+        } catch (error) { say(error.message, true); }
+      }
+
+      async function refreshStatuses() {
+        const targets = connectedDevices();
+        const results = await Promise.allSettled(targets.map(async (device) => [device.id, await request(device, 'status')]));
+        for (const result of results) if (result.status === 'fulfilled') statuses[result.value[0]] = result.value[1];
+        renderDevices(); updateSummary();
+        const localStatus = statuses[currentDeviceId];
+        if (localStatus) {
+          $('rotateButton').textContent = `Rotate ${localStatus.rotation || 0}°`;
+          $('fullscreenButton').textContent = localStatus.fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+          $('timerButton').textContent = localStatus.timerEnabled ? 'Turn timer off' : 'Turn timer on';
+          $('adsRotateButton').textContent = `Rotate Ads ${localStatus.adsRotation || 0}°`;
+          $('adsStatus').textContent = localStatus.adsActive ? `Playing ${localStatus.adsIndex}/${localStatus.adsCount}` : 'Stopped';
+          $('adsStatus').className = `badge ${localStatus.adsActive ? 'online' : 'offline'}`;
+          if (localStatus.timerSeconds) $('seconds').value = localStatus.timerSeconds;
+          if (localStatus.adsSeconds) $('adsSeconds').value = localStatus.adsSeconds;
+        }
+      }
+
+      async function refreshAll() {
+        if (refreshing) return;
+        refreshing = true;
+        try { await refreshDevices(); await refreshStatuses(); }
+        finally { refreshing = false; }
+      }
+      function requireTargets() {
+        const targets = selectedDevices();
+        if (!targets.length) throw new Error('Connect to and select at least one TV first.');
+        return targets;
+      }
+      function reportResults(label, results) {
+        const ok = results.filter((r) => r.ok).length;
+        const failed = results.filter((r) => !r.ok);
+        $('summaryAction').textContent = label;
+        if (!failed.length) notify(`${label}: completed on ${ok} TV${ok === 1 ? '' : 's'}.`);
+        else notify(`${label}: ${ok}/${results.length} succeeded. ${failed.map((r) => `${r.name}: ${r.error}`).join(' · ')}`, true);
+      }
+      async function runCommand(type, payload = {}, label = type) {
+        if (busy) return;
+        let targets;
+        try { targets = requireTargets(); } catch (error) { notify(error.message, true); return; }
+        busy = true;
+        document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton').forEach((button) => { button.disabled = true; });
+        try {
+          const results = await Promise.all(targets.map(async (device) => {
+            try {
+              const route = type === 'reloadApp' ? 'reload' : 'command';
+              const body = route === 'reload' ? {} : { type, payload };
+              await request(device, route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+              return { id: device.id, name: device.name, ok: true };
+            } catch (error) { return { id: device.id, name: device.name, ok: false, error: error.message }; }
+          }));
+          reportResults(label, results);
+          await refreshStatuses();
+        } finally {
+          busy = false;
+          document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton').forEach((button) => { button.disabled = false; });
+        }
+      }
+
+      async function uploadPdfTo(device, file) {
+        const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
+        await request(device, 'upload', { method: 'POST', body: form });
+      }
+      $('uploadButton').addEventListener('click', async () => {
+        if (busy) return;
+        const files = [...$('pdfs').files]; if (!files.length) return notify('Choose one or more PDF files.', true);
+        let targets; try { targets = requireTargets(); } catch (error) { return notify(error.message, true); }
+        busy = true; $('uploadButton').disabled = true;
+        const results = [];
+        try {
+          for (const file of files) {
+            const settled = await Promise.all(targets.map(async (device) => {
+              try { await uploadPdfTo(device, file); return { id: device.id, name: device.name, ok: true }; }
+              catch (error) { return { id: device.id, name: device.name, ok: false, error: error.message }; }
+            }));
+            results.push(...settled);
+          }
+          $('pdfs').value = ''; reportResults('PDF upload', results); await refreshStatuses();
+        } finally { busy = false; $('uploadButton').disabled = false; }
+      });
+
+      function xhrUpload(device, path, form, onProgress) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest(); xhr.open('POST', apiUrl(device, path));
+          const auth = deviceToken(device); if (auth) xhr.setRequestHeader('X-CMS-TOKEN', auth);
+          xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded, event.total); };
+          xhr.onerror = () => reject(new Error('Upload connection failed.'));
+          xhr.onload = () => {
+            let body = {}; try { body = JSON.parse(xhr.responseText); } catch (_) { }
+            if (xhr.status === 401 && !device.self) { delete peerTokens[device.id]; savePeerTokens(); renderDevices(); }
+            if (xhr.status >= 200 && xhr.status < 300) resolve(body); else reject(new Error(body.error || `Upload failed (${xhr.status})`));
+          };
+          xhr.send(form);
+        });
+      }
+      function uploadId() { return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`); }
+      async function uploadAdFile(device, file, progress) {
+        const chunkSize = 5 * 1024 * 1024;
+        if (file.size <= 100 * 1024 * 1024) {
+          const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
+          return xhrUpload(device, 'ads-upload', form, progress);
+        }
+        const id = uploadId(); const totalChunks = Math.ceil(file.size / chunkSize);
+        for (let index = 0; index < totalChunks; index++) {
+          const start = index * chunkSize; const end = Math.min(file.size, start + chunkSize);
+          const form = new FormData();
+          form.append('uploadId', id); form.append('chunkIndex', index); form.append('totalChunks', totalChunks);
+          form.append('filename', file.name); form.append('fileSize', file.size);
+          form.append('file', file.slice(start, end), `${file.name}.part${index}`);
+          await xhrUpload(device, 'ads-upload-chunk', form, (loaded) => progress(start + loaded));
+        }
+      }
+      $('uploadAdsButton').addEventListener('click', async () => {
+        if (busy) return;
+        const files = [...$('adsFiles').files]; if (!files.length) return notify('Choose PDF, image, or video Ads files.', true);
+        let targets; try { targets = requireTargets(); } catch (error) { return notify(error.message, true); }
+        const total = files.reduce((sum, file) => sum + file.size, 0) * targets.length;
+        let completed = 0; const results = []; busy = true; $('uploadAdsButton').disabled = true;
+        $('adsProgressTrack').classList.remove('hidden'); $('adsProgressFill').style.width = '0%';
+        try {
+          for (const device of targets) {
+            let deviceCompleted = 0;
+            for (const file of files) {
+              try {
+                const base = deviceCompleted;
+                await uploadAdFile(device, file, (current) => {
+                  const amount = Math.min(file.size, current);
+                  $('adsProgressFill').style.width = `${Math.round(((completed + base + amount) / Math.max(total, 1)) * 100)}%`;
+                  $('adsProgressText').textContent = `Uploading ${file.name} to ${device.name}`;
+                });
+                deviceCompleted += file.size;
+              } catch (error) { results.push({ id: device.id, name: device.name, ok: false, error: error.message }); break; }
+            }
+            if (!results.some((r) => r.id === device.id && !r.ok)) results.push({ id: device.id, name: device.name, ok: true });
+            completed += deviceCompleted;
+          }
+          $('adsFiles').value = ''; $('adsProgressFill').style.width = '100%';
+          $('adsProgressText').textContent = 'Upload finished.'; reportResults('Ads upload', results); await refreshStatuses();
+        } finally { busy = false; $('uploadAdsButton').disabled = false; }
+      });
+
+      document.querySelectorAll('[data-command]').forEach((button) => button.addEventListener('click', () => {
+        const type = button.dataset.command;
+        if (type === 'clearLibrary' && !confirm('Clear the PDF library on every selected TV?')) return;
+        if (type === 'clearAds' && !confirm('Clear CMS-uploaded Ads on every selected TV?')) return;
+        const labels = { openPdf: 'Open PDFs', previous: 'Previous page', next: 'Next page', rotate: 'Rotate PDF', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear PDF library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads' };
+        runCommand(type, {}, labels[type] || type);
+      }));
+      $('setSecondsButton').addEventListener('click', () => runCommand('timerSeconds', { seconds: Number($('seconds').value) }, 'Set PDF duration'));
+      $('setAdsSecondsButton').addEventListener('click', () => runCommand('adsSeconds', { seconds: Number($('adsSeconds').value) }, 'Set Ads duration'));
+      $('selectAllButton').addEventListener('click', () => { selectedIds = new Set(connectedDevices().map((d) => d.id)); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
+      $('clearSelectionButton').addEventListener('click', () => { selectedIds.clear(); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
+      $('refreshDevicesButton').addEventListener('click', refreshAll);
+      $('themeToggle').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+      $('reloadButton').addEventListener('click', () => runCommand('reloadApp', {}, 'Restart app'));
+      $('loginForm').addEventListener('submit', login);
+
+      function storageTargets() {
+        const selected = selectedDevices();
+        const connected = connectedDevices();
+        const self = devices.find((device) => device.self) || { self: true, id: currentDeviceId, name: 'This TV' };
+        if (selected.length > 1 && selected.length === connected.length) return [self];
+        if (selected.length) return selected.slice().sort((a, b) => Number(b.self) - Number(a.self) || (a.name || '').localeCompare(b.name || ''));
+        return [self];
+      }
+      function storageCard(deviceId) {
+        return [...$('storageDevices').querySelectorAll('.storage-device-card')]
+          .find((card) => card.dataset.storageDeviceId === deviceId);
+      }
+      async function renderStoragePanels() {
+        const targets = storageTargets();
+        const signature = targets.map((device) => [device.id, device.address || '', device.port || 8081, device.name || ''].join('@')).join('|');
+        const container = $('storageDevices');
+        if (signature === storageTargetSignature && container.querySelector('.storage-device-card')) return;
+        storageTargetSignature = signature;
+        container.replaceChildren();
+        if (!targets.length) {
+          const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Select a connected TV to browse its storage.'; container.append(empty); return;
+        }
+        for (const device of targets) container.append(createStoragePanel(device));
+        await Promise.all(targets.map((device) => loadStorage(device, storagePaths[device.id] || '')));
+      }
+      function createStoragePanel(device) {
+        const card = document.createElement('section'); card.className = 'storage-device-card'; card.dataset.storageDeviceId = device.id;
+        const heading = document.createElement('div'); heading.className = 'storage-device-heading';
+        const name = document.createElement('strong'); name.textContent = device.name || 'TV';
+        const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = device.self ? 'This TV' : 'Selected TV';
+        heading.append(name, badge);
+        const address = document.createElement('div'); address.className = 'device-address'; address.textContent = formatAddress(device);
+        const toolbar = document.createElement('div'); toolbar.className = 'storage-device-toolbar';
+        const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Back';
+        back.addEventListener('click', () => loadStorage(device, parentPath(storagePaths[device.id] || '')));
+        const newFolder = document.createElement('button'); newFolder.type = 'button'; newFolder.textContent = 'New folder';
+        newFolder.addEventListener('click', async () => {
+          const name = prompt('Folder name'); if (!name) return;
+          try { await storageAction(device, 'storage/folder', { action: 'create', path: storagePaths[device.id] || '', name }); await loadStorage(device); }
+          catch (error) { notify(device.name + ': ' + error.message, true); }
+        });
+        const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.multiple = true; fileInput.setAttribute('aria-label', 'Files to upload to ' + (device.name || 'TV'));
+        const upload = document.createElement('button'); upload.type = 'button'; upload.className = 'primary'; upload.textContent = 'Upload';
+        upload.addEventListener('click', async () => {
+          const files = [...fileInput.files]; if (!files.length) return notify('Choose files to upload to ' + (device.name || 'TV') + '.', true);
+          upload.disabled = true;
+          const progress = card.querySelector('.storage-progress'); progress.textContent = 'Uploading to ' + (device.name || 'TV') + '...';
+          try {
+            for (const file of files) {
+              const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
+              const query = 'storage/upload?path=' + encodeURIComponent(storagePaths[device.id] || '');
+              await request(device, query, { method: 'POST', body: form });
+            }
+            fileInput.value = ''; progress.textContent = 'Upload complete.'; await loadStorage(device);
+          } catch (error) { progress.textContent = error.message; }
+          finally { upload.disabled = false; }
+        });
+        toolbar.append(back, newFolder, fileInput, upload);
+        const pathLabel = document.createElement('p'); pathLabel.className = 'storage-path'; pathLabel.textContent = '/';
+        const progress = document.createElement('div'); progress.className = 'field-note storage-progress';
+        const list = document.createElement('div'); list.className = 'storage-list';
+        const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Loading storage...'; list.append(empty);
+        card.append(heading, address, toolbar, pathLabel, progress, list);
+        return card;
+      }
+      async function loadStorage(device, path = storagePaths[device.id] || '') {
+        storagePaths[device.id] = path;
+        const card = storageCard(device.id); if (!card) return;
+        card.querySelector('.storage-path').textContent = path ? '/' + path : '/';
+        const list = card.querySelector('.storage-list');
+        const progress = card.querySelector('.storage-progress');
+        try {
+          const data = await request(device, 'storage/list?path=' + encodeURIComponent(path), {});
+          list.replaceChildren();
+          if (!data.items.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'This folder is empty.'; list.append(empty); }
+          for (const item of data.items) list.append(storageRow(device, item));
+          progress.textContent = data.truncated ? 'Showing the first 500 items.' : '';
+        } catch (error) {
+          list.replaceChildren(); const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Storage is unavailable on this TV.'; list.append(empty);
+          progress.textContent = error.message;
+        }
+      }
+      function parentPath(path) { const parts = path.split('/').filter(Boolean); parts.pop(); return parts.join('/'); }
+      function bytes(value) { if (!value) return '0 B'; const unit = ['B','KB','MB','GB','TB']; const n = Math.min(unit.length - 1, Math.floor(Math.log(value) / Math.log(1024))); return (value / Math.pow(1024,n)).toFixed(n ? 1 : 0) + ' ' + unit[n]; }
+      async function storageAction(device, endpoint, body) {
+        return request(device, endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      }
+      function storageRow(device, item) {
+        const row = document.createElement('div'); row.className = 'storage-row';
+        const open = document.createElement('button'); open.className = 'storage-item'; open.textContent = (item.folder ? '[Folder] ' : '[File] ') + item.name; open.title = item.name;
+        open.addEventListener('click', () => { if (item.folder) loadStorage(device, item.path); });
+        const size = document.createElement('span'); size.className = 'storage-size'; size.textContent = item.folder ? 'Folder' : bytes(item.size);
+        const rename = document.createElement('button'); rename.textContent = 'Rename'; rename.addEventListener('click', async () => {
+          const name = prompt('New name', item.name); if (!name || name === item.name) return;
+          try { await storageAction(device, item.folder ? 'storage/folder' : 'storage/file', { action: 'rename', path: item.path, name }); await loadStorage(device); }
+          catch (error) { notify(device.name + ': ' + error.message, true); }
+        });
+        const move = document.createElement('button'); move.textContent = 'Move'; move.addEventListener('click', async () => {
+          const targetPath = prompt('Destination folder path (relative to TV storage)', storagePaths[device.id] || ''); if (targetPath === null) return;
+          try { await storageAction(device, 'storage/move', { sourcePath: item.path, targetPath }); await loadStorage(device); }
+          catch (error) { notify(device.name + ': ' + error.message, true); }
+        });
+        const remove = document.createElement('button'); remove.className = 'danger'; remove.textContent = 'Delete'; remove.addEventListener('click', async () => {
+          if (!confirm('Delete ' + item.name + (item.folder ? ' and everything inside it' : '') + ' on ' + (device.name || 'this TV') + '?')) return;
+          try { await storageAction(device, item.folder ? 'storage/folder' : 'storage/file', { action: 'delete', path: item.path }); await loadStorage(device); }
+          catch (error) { notify(device.name + ': ' + error.message, true); }
+        });
+        row.append(open, size, rename, move, remove); return row;
+      }
+      async function initialize() {
+        $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
+        await refreshAll(); await renderStoragePanels();
+        setInterval(refreshAll, 3000);
+      }
+      if (token) initialize().catch((error) => { localStorage.removeItem(TOKEN_KEY); token = ''; $('cms').classList.add('hidden'); $('loginPage').classList.remove('hidden'); say(error.message, true, 'loginMessage'); });
+    })();
+  </script>
+</body>
+</html>

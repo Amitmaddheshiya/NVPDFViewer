@@ -66,6 +66,7 @@ The browser CMS does not render PDFs or directly change React state. It asks the
 | `AdsVideoView.java` / `AdsVideoViewManager.java` | Native video view used for video ads; exposes playback completion and seek commands to React Native. |
 | `CmsServerModule.java` | React Native bridge for the CMS server, login, saved settings, playlist storage, state, and command delivery. |
 | `CmsHttpServer.java` | NanoHTTPD server on port `8081`; serves the CMS and handles its HTTP API. |
+| `DeviceDiscoveryManager.java` | Advertises each TV's CMS with Android NSD and keeps the local discovered-device list. |
 | `android/app/src/main/assets/cms.html` | Browser CMS page embedded in the APK. The phone/computer downloads this page from the TV. |
 | `BootReceiver.java` | Attempts to launch the app on Android boot and package replacement. TV firmware may restrict this. |
 | `UsbMountReceiver.java` | Listens for USB media mount events and notifies the app. |
@@ -163,8 +164,8 @@ Supported extensions are PDF; JPG/JPEG, PNG, WEBP, GIF, BMP, HEIC; and MP4, M4V,
 1. The React app asks `CmsServerModule.getSavedLoginPassword()` whether a password was accepted earlier. If so, the TV interface unlocks on launch.
 2. If no saved password exists, the user enters a numeric password in the TV app or browser CMS.
 3. Both login entry points call the same native `isLoginPasswordValid()` logic. The first accepted password is saved in app-private `SharedPreferences` and reused for future logins.
-4. A successful browser login creates an in-memory CMS session. The browser stores its token in `localStorage` and sends it as `X-CMS-TOKEN` with protected requests.
-5. CMS sessions are in memory, so restarting/updating the TV app invalidates old browser tokens. The CMS detects an unauthorized status request and returns the browser to login.
+4. A successful browser login creates a random CMS session token. The TV stores that token in app-private `SharedPreferences`; the browser stores it in per-TV `localStorage` and sends it as `X-CMS-TOKEN` with protected requests.
+5. A saved session survives TV app restarts and normal updates, so the same browser profile does not need the TV password again. Clearing browser site data loses the browser token; clearing the TV app's data or uninstalling it removes the TV-side token. The Disconnect action revokes that TV's token.
 
 ### Connecting from a browser
 
@@ -175,6 +176,18 @@ Supported extensions are PDF; JPG/JPEG, PNG, WEBP, GIF, BMP, HEIC; and MP4, M4V,
 
 The server is plain HTTP on the local network. Do not forward its port to the public internet. The CMS is meant for a trusted local network.
 
+## Multi-TV discovery and control
+
+Each updated TV advertises a DNS-SD/mDNS service on the local network. The TV whose CMS page is open returns its discovered list to that page; there is no permanent coordinator server. Device records contain a stable app-generated ID, display name, CMS port, app version, and protocol version. They do not contain login passwords or session tokens.
+
+The CMS probes discovered TV addresses and shows reachable, offline, and incompatible protocol versions separately. Connect to each TV by entering that TV's own password into its login endpoint. The browser keeps a separate session token per TV; a token from one TV is never used on another TV. Tokens are persisted by their matching TVs, so app restarts do not require reconnecting. Browser storage is scoped to the CMS page's origin; opening the CMS at a different IP/host creates a separate browser origin and may require connecting again there.
+
+Select one or more connected TVs and use the PDF, timer, Ads, or upload controls. Commands and PDF/Ads uploads go directly from the browser to each selected TV in parallel. Results are shown per TV because a group action can succeed on some devices and fail on others. The Storage Manager shows a separate browser for each selected TV. If every connected TV is selected, it shows only the TV serving the current CMS page. Each browser operates on that TV's own physical storage.
+
+Automatic discovery requires multicast to pass between TVs. Guest Wi-Fi, access-point client isolation, VLANs, VPN routing, and some hotspot implementations can prevent discovery or direct connections. This app currently targets Android 16 / SDK 36; Android permits local-network access at this target without a runtime permission. If the project later targets Android 17 / SDK 37, add and request `ACCESS_LOCAL_NETWORK` before peer discovery/control. Refresh the device list after a network change. IPv4 and unscoped IPv6 peer addresses are supported; link-local IPv6 is omitted because browser clients cannot reliably route it without an interface scope.
+
+Discovery is not authentication. Public discovery records and `/api/device-info` expose only device identity/version information. Each TV still checks its own password and session before accepting commands or uploads. Browser-to-TV CMS traffic uses the project's local HTTP setup, so use a trusted network.
+
 ### CMS API map
 
 Every protected request includes the session token header.
@@ -184,7 +197,10 @@ Every protected request includes the session token header.
 | `GET /` or `/index.html` | Serve the bundled `cms.html` page. |
 | `GET /api/qr.png` | Return a QR code for the server address. |
 | `POST /api/login` | Validate a password and create a CMS session. |
+| `POST /api/logout` | Revoke this browser's session on this TV. |
 | `GET /api/status` | Return the current app state for the CMS dashboard. |
+| `GET /api/devices` | Return the authenticated TV's discovered-device list. |
+| `GET /api/device-info` | Return public identity/version metadata for discovery reachability checks. |
 | `POST /api/command` | Submit viewer or Ads controls to the app command queue. |
 | `POST /api/upload` | Upload PDF files to the PDF library. |
 | `POST /api/ads-upload` | Upload an Ads file. |
@@ -196,7 +212,7 @@ The CMS accepts a fixed set of command names in `CmsHttpServer.java`. `App.js` a
 
 ### CMS controls
 
-The current CMS page supports PDF upload and viewer controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, playback status, and reload. The Ads rotation button displays the current angle from the status published by `App.js`.
+The current CMS page supports multi-TV discovery and selection, PDF upload and viewer controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, playback status, and reload. PDF/Ads uploads are copied to selected TVs. TV Storage follows the current selection and shows a separate manager for each selected TV, except Select All, which shows only the current CMS host's storage.
 
 ## Remote control behavior
 
@@ -224,7 +240,7 @@ React Native focus callbacks are the primary focus source; the left/right event 
 | Ads rotation | `SharedPreferences` key `ads_rotation` | Stored separately; Ads start/stop does not clear it. Restored before Ads playback. |
 | CMS uploaded Ads | TV Ads storage / app-managed Ads directory | Scanner priority applies; clearing CMS Ads removes CMS-managed items and keeps manually copied items. |
 | Selected document-tree URI | `SharedPreferences` file `usb_ads`, key `ads_tree_uri` | Used as a fallback when direct USB scanning is unavailable. Android's persisted permission can still be revoked by the system/user. |
-| CMS session token | Browser `localStorage` | The matching session exists only in TV app memory; a TV app restart requires a new login. |
+| CMS session token | Browser `localStorage` and app-private `SharedPreferences` on that TV | One random token per browser/TV pair; survives normal app restarts and is revoked by Disconnect. Clearing browser site data, Android Clear Data, or uninstall removes the saved authorization on the corresponding side. |
 
 Settings are written with Android `SharedPreferences.apply()`. “Persisted” means the app writes them to local app storage; it does not mean they sync to another TV.
 
@@ -328,7 +344,7 @@ Update `adType()` in `FilePickerModule.java`. Confirm the relevant content is ha
 | --- | --- |
 | TV stays on the login screen | Confirm the entered value is numeric; confirm TV has an active network address. The native validator is shared with CMS login. Existing saved credentials remain until Android Clear Data/uninstall. |
 | CMS QR opens but page does not load from phone | Confirm both devices are on a network that allows local device-to-device traffic; try the displayed address with port `8081`; check TV firewall/router isolation. |
-| CMS shows Login again after the TV app restarts | Expected: CMS session tokens are memory-only on the TV. Log in again in the browser. |
+| CMS asks to connect again | Check whether the browser site data was cleared or the CMS address changed. Browser tokens are scoped to the CMS origin; use the same CMS address/profile to reuse them. |
 | PDF picker opens but PDF will not render | Re-select the file; check that it is a readable PDF and that Android returned a valid URI. For CMS uploads, verify app storage has space. |
 | USB Ads are not found | Confirm the folder is named `Ads`; use a supported extension; allow All files access on Android 11+; reconnect USB and try **Ads** or CMS **Scan USB**. A selected document-tree permission may need to be granted again. |
 | TV Ads play instead of pendrive files | The scanner uses the first source with supported files. Remove/rename files from higher-priority sources if you want a lower-priority source to be selected. |

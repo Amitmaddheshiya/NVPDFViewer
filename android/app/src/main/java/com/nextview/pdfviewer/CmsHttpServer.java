@@ -32,21 +32,26 @@ class CmsHttpServer extends NanoHTTPD {
     interface AuthHandler {
         String createSession(String password);
         boolean isSessionValid(String token);
+        void revokeSession(String token);
     }
+    interface DeviceProvider { JSONObject snapshot(); }
 
     private final File uploadDirectory;
     private final Context context;
     private volatile AuthHandler authHandler;
+    private volatile DeviceProvider deviceProvider;
     private volatile CommandListener commandListener;
     private final Map<String, PendingCommand> pendingCommands = new ConcurrentHashMap<>();
     private volatile String stateJson = "{\"viewerOpen\":false}";
 
-    CmsHttpServer(Context context, int port, File uploadDirectory, AuthHandler authHandler, CommandListener commandListener) {
+    CmsHttpServer(Context context, int port, File uploadDirectory, AuthHandler authHandler,
+                  CommandListener commandListener, DeviceProvider deviceProvider) {
         super(port);
         this.context = context;
         this.uploadDirectory = uploadDirectory;
         this.authHandler = authHandler;
         this.commandListener = commandListener;
+        this.deviceProvider = deviceProvider;
     }
 
     void setCommandListener(CommandListener commandListener) {
@@ -55,6 +60,10 @@ class CmsHttpServer extends NanoHTTPD {
 
     void setAuthHandler(AuthHandler authHandler) {
         this.authHandler = authHandler;
+    }
+
+    void setDeviceProvider(DeviceProvider deviceProvider) {
+        this.deviceProvider = deviceProvider;
     }
 
     void setState(Map<String, Object> state) {
@@ -69,13 +78,18 @@ class CmsHttpServer extends NanoHTTPD {
             if ("/".equals(uri) || "/index.html".equals(uri)) return cors(asset("cms.html", "text/html; charset=utf-8"));
             if ("/api/qr.png".equals(uri)) return cors(qrCode(session));
             if ("/api/login".equals(uri) && Method.POST.equals(session.getMethod())) return cors(login(session));
-            // Status is polled by the CMS every second. A restarted/updated
-            // TV app clears its in-memory sessions, so report an explicit
-            // 401 here instead of falling through to a misleading 404. The
-            // browser can then discard its stale token and show Login again.
+            if ("/api/logout".equals(uri) && Method.POST.equals(session.getMethod())) return cors(logout(session));
+            if ("/api/device-info".equals(uri) && Method.GET.equals(session.getMethod())) return cors(deviceInfo());
+            // Status is polled by the CMS. A revoked or cleared session must
+            // return 401 explicitly so the browser can discard its stale token.
             if ("/api/status".equals(uri)) {
                 if (!authorized(session)) return cors(json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}"));
                 return cors(json(Response.Status.OK, stateJson));
+            }
+            if ("/api/devices".equals(uri) && Method.GET.equals(session.getMethod())) {
+                if (!authorized(session)) return cors(json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}"));
+                DeviceProvider provider = deviceProvider;
+                return cors(json(Response.Status.OK, provider == null ? "{\"devices\":[],\"discoveryAvailable\":false}" : provider.snapshot().toString()));
             }
             if ("/api/upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(upload(session));
             if ("/api/ads-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAds(session));
@@ -522,6 +536,15 @@ class CmsHttpServer extends NanoHTTPD {
         return json(Response.Status.OK, "{\"ok\":true,\"token\":\"" + escape(token) + "\"}");
     }
 
+    private Response logout(IHTTPSession session) {
+        String token = session.getHeaders().get("x-cms-token");
+        if (token == null || !authHandler.isSessionValid(token)) {
+            return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        }
+        authHandler.revokeSession(token);
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
     private boolean authorized(IHTTPSession session) {
         String token = session.getHeaders().get("x-cms-token");
         return token != null && authHandler.isSessionValid(token);
@@ -544,11 +567,24 @@ class CmsHttpServer extends NanoHTTPD {
         return newFixedLengthResponse(Response.Status.OK, "image/png", new ByteArrayInputStream(output.toByteArray()), output.size());
     }
 
+    private Response deviceInfo() {
+        DeviceProvider provider = deviceProvider;
+        if (provider == null) return json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"Device info unavailable\"}");
+        JSONObject snapshot = provider.snapshot();
+        JSONArray devices = snapshot.optJSONArray("devices");
+        if (devices != null) for (int index = 0; index < devices.length(); index++) {
+            JSONObject device = devices.optJSONObject(index);
+            if (device != null && device.optBoolean("self")) return json(Response.Status.OK, device.toString());
+        }
+        return json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"Device info unavailable\"}");
+    }
+
     private Response json(Response.Status status, String value) { return newFixedLengthResponse(status, "application/json; charset=utf-8", value); }
     private Response cors(Response response) {
         response.addHeader("Access-Control-Allow-Origin", "*");
         response.addHeader("Access-Control-Allow-Headers", "Content-Type, X-CMS-TOKEN");
         response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        response.addHeader("Access-Control-Allow-Private-Network", "true");
         response.addHeader("Cache-Control", "no-store, max-age=0");
         return response;
     }
