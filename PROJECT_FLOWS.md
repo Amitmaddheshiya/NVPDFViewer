@@ -46,8 +46,13 @@ flowchart LR
   App --> Bridge[CmsServerModule]
   Bridge --> Store[(App storage / SharedPreferences)]
   Bridge <--> HTTP[CmsHttpServer :8081]
+  Bridge <--> HTTPS[CmsHttpServer TLS :18443]
   Browser[Phone or computer browser] <--> HTTP
+  Browser <--> HTTPS
   HTTP --> Asset[cms.html bundled in APK]
+  HTTPS --> Asset
+  Browser <-->|WebRTC video / HTTPS signaling| HTTPS
+  Browser -->|direct encrypted video| TVWebView[Android WebView receiver]
 ```
 
 The browser CMS does not render PDFs or directly change React state. It asks the local HTTP server to issue commands. The server queues each command, `App.js` applies it, then the app acknowledges it. The same React actions are used by the TV controls and CMS controls where they represent the same operation.
@@ -213,6 +218,16 @@ The CMS accepts a fixed set of command names in `CmsHttpServer.java`. `App.js` a
 ### CMS controls
 
 The current CMS page supports multi-TV discovery and selection, PDF upload and viewer controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, playback status, and reload. PDF/Ads uploads are copied to selected TVs. TV Storage follows the current selection and shows a separate manager for each selected TV, except Select All, which shows only the current CMS host's storage.
+
+### HTTPS CMS and PC screen share
+
+The regular CMS remains available over HTTP on port `8081`. PC browser capture requires a secure origin, so each TV also starts an HTTPS CMS on port `18443`. On the HTTP login page, download that TV's public certificate and install it in the PC user's **Trusted Root Certification Authorities** store. Then open the secure CMS link and sign in there. HTTP and HTTPS use separate browser origins, so the HTTPS page needs its own first login. Current Chrome may ask permission before an HTTPS page can make HTTP requests to local TVs; allow that prompt for multi-TV control.
+
+The HTTPS identity is per TV install. The private CA key stays in app-private storage; only the public certificate is offered for import. Android Clear Data or uninstall creates a new identity, requiring a new certificate import. A new local IP causes the TV to issue a server certificate for the current IP. The HTTP CMS remains available if HTTPS startup fails. Use this only on a trusted local network; do not forward either port to the public internet.
+
+To share, open the secure CMS, connect/select TVs, click **Share PC screen**, and choose a screen, app window, or browser tab in the browser picker. The browser requires this user gesture and capture permission each session. Every selected TV, including the TV serving the current CMS page, receives the live video; **Select all connected** targets every connected TV. The PC browser sends captured video directly to each selected TV over WebRTC; the TV's Android WebView receives and decodes it continuously. The sender prefers motion at up to 30 fps and 4 Mbps per TV connection. HTTPS API calls exchange the WebRTC offer/answer and keep the session alive. Audio and keyboard/mouse input are not sent. The TV shows the video over its current playback, then restores playback after **Stop sharing**, capture ending, or a short network timeout. Each selected TV uses its own direct peer connection, so PC upload bandwidth increases with the number of TVs. Browser local-network permission, network isolation, WebRTC support in Android System WebView, or device connectivity can prevent multi-TV delivery. The TV does not need Android screen-capture permission because capture occurs on the PC.
+
+The HTTPS server API includes `GET /api/cms-ca.crt`, `POST /api/screen-share/start`, `POST /api/screen-share/offer`, `GET /api/screen-share/answer`, `POST /api/screen-share/heartbeat`, and `POST /api/screen-share/stop`. Video travels peer-to-peer and is not saved on the TV.
 
 ## Remote control behavior
 

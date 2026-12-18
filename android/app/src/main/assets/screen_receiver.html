@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
+    video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+  </style>
+</head>
+<body>
+  <video id="screen" autoplay muted playsinline></video>
+  <script>
+    let currentSession = '';
+    let lastOfferVersion = 0;
+    let peer = null;
+    let polling = false;
+    let working = false;
+
+    function waitForIceGathering(connection) {
+      if (connection.iceGatheringState === 'complete') return Promise.resolve();
+      return new Promise((resolve) => {
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timeout);
+          connection.removeEventListener('icegatheringstatechange', check);
+          resolve();
+        };
+        const check = () => { if (connection.iceGatheringState === 'complete') done(); };
+        const timeout = setTimeout(done, 8000);
+        connection.addEventListener('icegatheringstatechange', check);
+        check();
+      });
+    }
+
+    async function receiveOffer(offer) {
+      if (peer) { try { peer.close(); } catch (_) {} }
+      const connection = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+      peer = connection;
+      connection.ontrack = (event) => {
+        const screen = document.getElementById('screen');
+        screen.srcObject = event.streams && event.streams[0]
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+        screen.play().catch(() => {});
+      };
+      await connection.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+      const answer = await connection.createAnswer();
+      await connection.setLocalDescription(answer);
+      await waitForIceGathering(connection);
+      if (connection !== peer || currentSession !== offer.sessionId) return;
+      if (!ScreenReceiver.submitAnswer(offer.sessionId, offer.version, connection.localDescription.sdp)) {
+        connection.close();
+        if (peer === connection) peer = null;
+        return;
+      }
+      lastOfferVersion = offer.version;
+    }
+
+    async function pollOffer() {
+      if (!currentSession || working || typeof RTCPeerConnection === 'undefined') return;
+      working = true;
+      try {
+        const offer = JSON.parse(ScreenReceiver.getOffer(currentSession, lastOfferVersion));
+        if (offer.ready && offer.sessionId === currentSession && offer.version > lastOfferVersion) {
+          await receiveOffer(offer);
+        }
+      } catch (_) {
+        // A short retry handles the interval before the first CMS offer arrives.
+      } finally { working = false; }
+    }
+
+    window.setScreenShareSession = (sessionId) => {
+      if (sessionId === currentSession) return;
+      if (peer) { try { peer.close(); } catch (_) {} peer = null; }
+      document.getElementById('screen').srcObject = null;
+      currentSession = sessionId || '';
+      lastOfferVersion = 0;
+      if (!polling) polling = setInterval(pollOffer, 150);
+      pollOffer();
+    };
+
+    window.stopScreenShareReceiver = () => {
+      currentSession = '';
+      if (peer) { try { peer.close(); } catch (_) {} peer = null; }
+      document.getElementById('screen').srcObject = null;
+      if (polling) { clearInterval(polling); polling = false; }
+    };
+  </script>
+</body>
+</html>

@@ -25,6 +25,7 @@ import {
 const { FilePickerModule, PDFRendererModule, CmsServerModule } = NativeModules;
 const TIMER_VALUES = [5, 10, 15, 30, 60];
 const AdsVideoView = requireNativeComponent('AdsVideoView');
+const ScreenShareReceiver = requireNativeComponent('ScreenShareReceiver');
 const fileNameFromUri = (uri) => decodeURIComponent(uri.split('/').pop() || 'PDF document');
 
 function App() {
@@ -58,6 +59,7 @@ function App() {
   const [adsSeconds, setAdsSeconds] = useState(10);
   const [adsRotation, setAdsRotation] = useState(0);
   const [adsAutoSuppressed, setAdsAutoSuppressed] = useState(false);
+  const [cmsScreenSessionId, setCmsScreenSessionId] = useState('');
   // Incremented for every item transition, including a one-item playlist
   // wrapping from its end back to itself. Native VideoView otherwise ignores
   // an identical source URI and would stop after the first playback.
@@ -70,6 +72,7 @@ function App() {
   const loadDocumentRef = useRef(null);
   const cmsCommandRef = useRef(null);
   const cmsPollBusyRef = useRef(false);
+  const screenShareStatePollBusyRef = useRef(false);
   const adsNextRef = useRef(null);
   const adsVideoViewRef = useRef(null);
   const startAdsRef = useRef(null);
@@ -577,7 +580,10 @@ function App() {
       // TV viewer. Unlock the TV UI before applying its command so a PDF loaded
       // from CMS is immediately visible instead of remaining behind login.
       setAppAuthenticated(true);
-      if (type === 'uploadPdf' && data.uri) {
+      if (type === 'screenShareStart') {
+        // The CMS browser owns capture permission. Unlock the TV viewer so it
+        // can display incoming frames while retaining playback state below.
+      } else if (type === 'uploadPdf' && data.uri) {
         await appendCmsPdf({ uri: data.uri, name: data.name || fileNameFromUri(data.uri) });
       } else if (type === 'uploadAds' && data.uri) {
         // Rescan after every CMS upload. The scanner maintains the intended
@@ -667,6 +673,27 @@ function App() {
       CmsServerModule?.completeCommand?.(id, false, error.message || 'TV command failed');
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    const pollScreenShareState = async () => {
+      if (screenShareStatePollBusyRef.current) return;
+      screenShareStatePollBusyRef.current = true;
+      try {
+        const state = await CmsServerModule?.getCmsScreenShareState?.();
+        if (!active || !state) return;
+        const sessionId = state.active ? state.sessionId || '' : '';
+        setCmsScreenSessionId((current) => current === sessionId ? current : sessionId);
+      } catch (_) {
+        // Screen sharing is optional; the TV's normal playback remains usable.
+      } finally {
+        screenShareStatePollBusyRef.current = false;
+      }
+    };
+    const timer = setInterval(pollScreenShareState, 250);
+    pollScreenShareState();
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     CmsServerModule?.getStatus?.().catch(() => {});
@@ -853,6 +880,14 @@ function App() {
           {loginError ? <Text style={styles.loginError}>{loginError}</Text> : null}
           <Text style={styles.licenseContact}>For license contact:{'\n'}+918574700615, 9227896944</Text>
         </View>
+      </View>
+    );
+  }
+
+  if (cmsScreenSessionId) {
+    return (
+      <View style={styles.adsScreen}>
+        <ScreenShareReceiver sessionId={cmsScreenSessionId} style={styles.adsMedia} />
       </View>
     );
   }

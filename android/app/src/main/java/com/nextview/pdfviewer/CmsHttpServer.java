@@ -28,6 +28,14 @@ import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 
 class CmsHttpServer extends NanoHTTPD {
+    private static final Object SCREEN_SHARE_LOCK = new Object();
+    private static final long SCREEN_SHARE_IDLE_TIMEOUT_MS = 15_000L;
+    private static volatile String activeScreenShareId;
+    private static volatile long screenShareActivityAt;
+    private static volatile long screenShareOfferVersion;
+    private static volatile String screenShareOfferSdp;
+    private static volatile String screenShareAnswerSdp;
+
     interface CommandListener { void onCommand(JSONObject command); }
     interface AuthHandler {
         String createSession(String password);
@@ -35,23 +43,30 @@ class CmsHttpServer extends NanoHTTPD {
         void revokeSession(String token);
     }
     interface DeviceProvider { JSONObject snapshot(); }
+    interface CmsCertificateProvider { byte[] getCertificate() throws Exception; }
 
     private final File uploadDirectory;
     private final Context context;
+    private volatile byte[] cmsCaCertificate;
+    private final boolean secureOrigin;
     private volatile AuthHandler authHandler;
     private volatile DeviceProvider deviceProvider;
+    private volatile CmsCertificateProvider cmsCertificateProvider;
     private volatile CommandListener commandListener;
     private final Map<String, PendingCommand> pendingCommands = new ConcurrentHashMap<>();
     private volatile String stateJson = "{\"viewerOpen\":false}";
 
     CmsHttpServer(Context context, int port, File uploadDirectory, AuthHandler authHandler,
-                  CommandListener commandListener, DeviceProvider deviceProvider) {
+                  CommandListener commandListener, DeviceProvider deviceProvider, byte[] cmsCaCertificate,
+                  boolean secureOrigin) {
         super(port);
         this.context = context;
         this.uploadDirectory = uploadDirectory;
         this.authHandler = authHandler;
         this.commandListener = commandListener;
         this.deviceProvider = deviceProvider;
+        this.cmsCaCertificate = cmsCaCertificate;
+        this.secureOrigin = secureOrigin;
     }
 
     void setCommandListener(CommandListener commandListener) {
@@ -66,19 +81,93 @@ class CmsHttpServer extends NanoHTTPD {
         this.deviceProvider = deviceProvider;
     }
 
+    void setCmsCaCertificate(byte[] cmsCaCertificate) {
+        this.cmsCaCertificate = cmsCaCertificate;
+    }
+
+    void setCmsCertificateProvider(CmsCertificateProvider provider) {
+        this.cmsCertificateProvider = provider;
+    }
+
     void setState(Map<String, Object> state) {
         stateJson = new JSONObject(state).toString();
+    }
+
+    static JSONObject screenShareStateSnapshot() {
+        JSONObject result = new JSONObject();
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireScreenShareLocked();
+            try {
+                result.put("active", activeScreenShareId != null);
+                result.put("sessionId", activeScreenShareId == null ? "" : activeScreenShareId);
+            } catch (Exception ignored) { }
+        }
+        return result;
+    }
+
+    static JSONObject screenShareOfferSnapshot(String sessionId, long knownVersion) {
+        JSONObject result = new JSONObject();
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireScreenShareLocked();
+            try {
+                boolean ready = activeScreenShareId != null && activeScreenShareId.equals(sessionId)
+                        && screenShareOfferSdp != null && screenShareOfferVersion > knownVersion;
+                result.put("ready", ready);
+                if (ready) {
+                    result.put("sessionId", activeScreenShareId);
+                    result.put("version", screenShareOfferVersion);
+                    result.put("sdp", screenShareOfferSdp);
+                }
+            } catch (Exception ignored) { }
+        }
+        return result;
+    }
+
+    static boolean submitScreenShareAnswer(String sessionId, long offerVersion, String sdp) {
+        if (sdp == null || sdp.isEmpty() || sdp.length() > 256_000) return false;
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireScreenShareLocked();
+            if (activeScreenShareId == null || !activeScreenShareId.equals(sessionId)
+                    || screenShareOfferVersion != offerVersion || screenShareOfferSdp == null) return false;
+            screenShareAnswerSdp = sdp;
+            screenShareActivityAt = System.currentTimeMillis();
+            return true;
+        }
+    }
+
+    private static void expireScreenShareLocked() {
+        if (activeScreenShareId != null && System.currentTimeMillis() - screenShareActivityAt > 15_000L) {
+            clearScreenShareLocked();
+        }
+    }
+
+    private static void clearScreenShareLocked() {
+        activeScreenShareId = null;
+        screenShareActivityAt = 0;
+        screenShareOfferVersion = 0;
+        screenShareOfferSdp = null;
+        screenShareAnswerSdp = null;
     }
 
     @Override
     public Response serve(IHTTPSession session) {
         try {
             String uri = session.getUri();
+            if (uri == null) uri = "";
             if (Method.OPTIONS.equals(session.getMethod())) return cors(newFixedLengthResponse(Response.Status.OK, "text/plain", ""));
-            if ("/".equals(uri) || "/index.html".equals(uri)) return cors(asset("cms.html", "text/html; charset=utf-8"));
+            if ("".equals(uri) || "/".equals(uri) || "/index.html".equalsIgnoreCase(uri)
+                    || (secureOrigin && Method.GET.equals(session.getMethod()) && !uri.startsWith("/api/"))) {
+                return cors(asset("cms.html", "text/html; charset=utf-8"));
+            }
             if ("/api/qr.png".equals(uri)) return cors(qrCode(session));
+            if ("/api/cms-ca.crt".equals(uri) && Method.GET.equals(session.getMethod())) return cors(cmsCaCertificate());
             if ("/api/login".equals(uri) && Method.POST.equals(session.getMethod())) return cors(login(session));
             if ("/api/logout".equals(uri) && Method.POST.equals(session.getMethod())) return cors(logout(session));
+            if ("/api/screen-share/start".equals(uri) && Method.POST.equals(session.getMethod())) return cors(startScreenShare(session));
+            if ("/api/screen-share/offer".equals(uri) && Method.POST.equals(session.getMethod())) return cors(receiveScreenShareOffer(session));
+            if ("/api/screen-share/answer".equals(uri) && Method.GET.equals(session.getMethod())) return cors(getScreenShareAnswer(session));
+            if ("/api/screen-share/heartbeat".equals(uri) && Method.POST.equals(session.getMethod())) return cors(screenShareHeartbeat(session));
+            if ("/api/screen-share/stop".equals(uri) && Method.POST.equals(session.getMethod())) return cors(stopScreenShare(session));
             if ("/api/device-info".equals(uri) && Method.GET.equals(session.getMethod())) return cors(deviceInfo());
             // Status is polled by the CMS. A revoked or cleared session must
             // return 401 explicitly so the browser can discard its stale token.
@@ -471,7 +560,7 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward")) {
+        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
         }
         JSONObject event = new JSONObject();
@@ -545,6 +634,118 @@ class CmsHttpServer extends NanoHTTPD {
         return json(Response.Status.OK, "{\"ok\":true}");
     }
 
+    private Response cmsCaCertificate() {
+        byte[] certificate = cmsCaCertificate;
+        CmsCertificateProvider provider = cmsCertificateProvider;
+        if ((certificate == null || certificate.length == 0) && provider != null) {
+            try {
+                certificate = provider.getCertificate();
+                cmsCaCertificate = certificate;
+            } catch (Exception error) {
+                android.util.Log.e("CmsHttpServer", "Could not initialize the CMS CA certificate", error);
+            }
+        }
+        if (certificate == null || certificate.length == 0) {
+            return json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"Secure CMS certificate is unavailable\"}");
+        }
+        Response response = newFixedLengthResponse(Response.Status.OK, "application/x-x509-ca-cert",
+                new ByteArrayInputStream(certificate), certificate.length);
+        response.addHeader("Content-Disposition", "attachment; filename=nv-pdf-viewer-local-ca.crt");
+        return response;
+    }
+
+    private Response startScreenShare(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session);
+        String streamId = body.optString("streamId", "");
+        if (!streamId.matches("[A-Za-z0-9_-]{12,80}")) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid screen-share session\"}");
+        }
+        synchronized (SCREEN_SHARE_LOCK) {
+            long now = System.currentTimeMillis();
+            long lastActivity = screenShareActivityAt;
+            if (activeScreenShareId != null && now - lastActivity <= SCREEN_SHARE_IDLE_TIMEOUT_MS
+                    && !activeScreenShareId.equals(streamId)) {
+                return json(Response.Status.CONFLICT, "{\"error\":\"Another PC is already sharing to this TV\"}");
+            }
+            activeScreenShareId = streamId;
+            screenShareActivityAt = now;
+            screenShareOfferVersion = 0;
+            screenShareOfferSdp = null;
+            screenShareAnswerSdp = null;
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response receiveScreenShareOffer(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session);
+        String streamId = body.optString("streamId", "");
+        String sdp = body.optString("sdp", "");
+        if (!streamId.matches("[A-Za-z0-9_-]{12,80}") || sdp.isEmpty() || sdp.length() > 256_000) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid screen-share offer\"}");
+        }
+        synchronized (SCREEN_SHARE_LOCK) {
+            long now = System.currentTimeMillis();
+            if (activeScreenShareId == null || !activeScreenShareId.equals(streamId)
+                    || now - screenShareActivityAt > 15_000L) {
+                return json(Response.Status.CONFLICT, "{\"error\":\"Screen-share session expired. Start sharing again.\"}");
+            }
+            screenShareOfferSdp = sdp;
+            screenShareOfferVersion++;
+            screenShareAnswerSdp = null;
+            screenShareActivityAt = now;
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response getScreenShareAnswer(IHTTPSession session) {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String streamId = session.getParms().get("streamId");
+        long offerVersion;
+        try { offerVersion = Long.parseLong(session.getParms().getOrDefault("version", "0")); }
+        catch (Exception error) { return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid screen-share offer version\"}"); }
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireScreenShareLocked();
+            if (activeScreenShareId == null || !activeScreenShareId.equals(streamId)
+                    || offerVersion != screenShareOfferVersion) {
+                return json(Response.Status.CONFLICT, "{\"error\":\"Screen-share session changed.\"}");
+            }
+            if (screenShareAnswerSdp == null) return json(Response.Status.OK, "{\"ready\":false}");
+            JSONObject result = new JSONObject();
+            try {
+                result.put("ready", true);
+                result.put("version", screenShareOfferVersion);
+                result.put("sdp", screenShareAnswerSdp);
+            } catch (Exception ignored) { }
+            return json(Response.Status.OK, result.toString());
+        }
+    }
+
+    private Response screenShareHeartbeat(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session);
+        String streamId = body.optString("streamId", "");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireScreenShareLocked();
+            if (activeScreenShareId == null || !activeScreenShareId.equals(streamId)) {
+                return json(Response.Status.CONFLICT, "{\"error\":\"Screen-share session expired.\"}");
+            }
+            screenShareActivityAt = System.currentTimeMillis();
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response stopScreenShare(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session);
+        String streamId = body.optString("streamId", "");
+        synchronized (SCREEN_SHARE_LOCK) {
+            if (activeScreenShareId != null && activeScreenShareId.equals(streamId)) clearScreenShareLocked();
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
     private boolean authorized(IHTTPSession session) {
         String token = session.getHeaders().get("x-cms-token");
         return token != null && authHandler.isSessionValid(token);
@@ -557,7 +758,8 @@ class CmsHttpServer extends NanoHTTPD {
     private Response qrCode(IHTTPSession session) throws Exception {
         String host = session.getHeaders().get("host");
         if (host == null || host.trim().isEmpty()) host = "TV-IP:8081";
-        BitMatrix matrix = new MultiFormatWriter().encode("http://" + host, BarcodeFormat.QR_CODE, 180, 180);
+        BitMatrix matrix = new MultiFormatWriter().encode((secureOrigin ? "https://" : "http://") + host,
+                BarcodeFormat.QR_CODE, 180, 180);
         Bitmap bitmap = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
         for (int y = 0; y < 180; y++) for (int x = 0; x < 180; x++)
             bitmap.setPixel(x, y, matrix.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);

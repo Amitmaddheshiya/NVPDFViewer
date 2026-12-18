@@ -36,17 +36,22 @@
     .login-card { width: min(100%, 390px); padding: 26px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
     .login-card h1 { margin: 0 0 4px; font-size: 26px; }
     .login-card p, .muted { color: var(--muted); }
+    .secure-setup { margin-top: 16px; padding: 13px; border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--warn) 7%, var(--panel)); font-size: 12px; }
+    .secure-setup strong { display: block; margin-bottom: 5px; color: var(--text); font-size: 13px; }
+    .secure-setup a { display: inline-block; margin: 6px 8px 0 0; color: var(--accent2); font-weight: 700; overflow-wrap: anywhere; }
+    .secure-setup p { margin: 4px 0; font-size: 12px; }
     .login-card img { display: block; width: 150px; height: 150px; margin: 18px auto 8px; border-radius: 10px; background: #fff; }
     .address { margin: 0 0 16px; text-align: center; overflow-wrap: anywhere; color: var(--accent2); font-weight: 650; }
     .login-card button { width: 100%; margin-top: 10px; }
     .shell { width: 100%; max-width: none; margin: 0; padding: clamp(18px, 2vw, 34px) clamp(20px, 2.8vw, 52px); }
     #cms { display: grid; grid-template-columns: minmax(290px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
-    #cms > .topbar, #cms > #playbackPanel, #cms > #message { grid-column: 1 / -1; }
+    #cms > .topbar, #cms > #playbackPanel, #cms > #screenSharePanel, #cms > #message { grid-column: 1 / -1; }
     #cms > .topbar { grid-row: 1; margin: 0; }
     #cms > #playbackPanel { grid-row: 2; margin: 0; }
-    #cms > #devicesPanel { grid-column: 1; grid-row: 3; min-width: 0; margin: 0; position: sticky; top: 12px; }
-    #cms > #workspace { grid-column: 2; grid-row: 3; min-width: 0; margin: 0; }
-    #cms > #message { grid-row: 4; margin: 0; }
+    #cms > #screenSharePanel { grid-row: 3; margin: 0; }
+    #cms > #devicesPanel { grid-column: 1; grid-row: 4; min-width: 0; margin: 0; position: sticky; top: 12px; }
+    #cms > #workspace { grid-column: 2; grid-row: 4; min-width: 0; margin: 0; }
+    #cms > #message { grid-row: 5; margin: 0; }
     .topbar { display: flex; align-items: center; gap: 10px; min-height: 58px; margin-bottom: 0; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
     .brand { flex: 1; min-width: 0; }
     .brand h1 { margin: 0; font-size: clamp(21px, 1.7vw, 27px); letter-spacing: -.035em; font-weight: 760; }
@@ -66,6 +71,13 @@
     #playbackPanel .panel-heading { align-items: center; margin-bottom: 8px; }
     #playbackPanel .panel-heading h2 { font-size: 15px; }
     #playbackPanel .panel-heading p { font-size: 11px; }
+    #screenSharePanel { padding: 13px 16px; }
+    #screenSharePanel .panel-heading { align-items: center; margin-bottom: 8px; }
+    #screenSharePanel .panel-heading h2 { font-size: 15px; }
+    #screenSharePanel .panel-heading p { font-size: 11px; }
+    .screen-share-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .screen-share-actions button { min-height: 36px; padding: 6px 11px; font-size: 12px; }
+    #screenShareStatus { min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .toolbar button { min-height: 38px; padding: 7px 11px; }
     .device-grid { display: grid; grid-template-columns: 1fr; align-content: start; gap: 8px; max-height: 72vh; padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; }
@@ -122,16 +134,18 @@
     @media (max-width: 1000px) {
       #cms { grid-template-columns: 1fr; }
       #cms > .topbar, #cms > #playbackPanel, #cms > #devicesPanel, #cms > #workspace, #cms > #message { grid-column: 1; }
+      #cms > #screenSharePanel { grid-column: 1; grid-row: 3; }
       #cms > #devicesPanel { position: static; }
-      #cms > #workspace { grid-row: 4; }
-      #cms > #message { grid-row: 5; }
+      #cms > #devicesPanel { grid-row: 4; }
+      #cms > #workspace { grid-row: 5; }
+      #cms > #message { grid-row: 6; }
       .workspace { grid-template-columns: 1fr; }
     }
     @media (max-width: 620px) {
       .shell { padding: 12px; }
       .storage-list { max-height: 285px; }
       .topbar { flex-wrap: wrap; }
-      .topbar .brand { flex-basis: calc(100% - 110px); }
+      .topbar .brand { flex-basis: calc(100% - 190px); }
       .panel-heading { flex-direction: column; }
       .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -155,12 +169,20 @@
         <button class="primary" type="submit">Sign in</button>
       </form>
       <div id="loginMessage" class="status-strip" role="status"></div>
+      <div id="secureSetup" class="secure-setup">
+        <strong>PC screen sharing setup</strong>
+        <p>For browser screen capture, this CMS must open securely. Download this TV's certificate, install it under your PC user's Trusted Root Certification Authorities, then open the secure address below.</p>
+        <a id="downloadCmsCertificate" href="/api/cms-ca.crt">Download TV certificate</a>
+        <a id="secureCmsLink" href="#">Open secure CMS</a>
+        <p>Allow the browser's screen-share and local-network prompts when asked. This certificate is specific to this TV.</p>
+      </div>
     </div>
   </section>
 
   <main id="cms" class="shell hidden">
     <header class="topbar">
       <div class="brand"><h1>NV TV Control</h1><p id="host"></p></div>
+      <button id="logoutButton" type="button">Logout</button>
       <button id="reloadButton" class="icon-button" type="button" title="Restart this TV app" aria-label="Restart this TV app">↻</button>
       <button id="themeToggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme">☼</button>
     </header>
@@ -181,6 +203,15 @@
         <div class="summary-item"><span>Playing</span><strong id="summaryPlaying">0</strong></div>
         <div class="summary-item"><span>PDF / Ads</span><strong id="summaryMedia">—</strong></div>
         <div class="summary-item"><span>Last action</span><strong id="summaryAction">None</strong></div>
+      </div>
+    </section>
+
+    <section id="screenSharePanel" class="panel" aria-label="PC screen sharing">
+      <div class="panel-heading"><div><h2>PC screen share</h2><p>Mirror the screen you choose to every selected TV.</p></div></div>
+      <div class="screen-share-actions">
+        <button id="startScreenShareButton" class="primary" type="button">Share PC screen</button>
+        <button id="stopScreenShareButton" class="danger" type="button" disabled>Stop sharing</button>
+        <span id="screenShareStatus" role="status" aria-live="polite">Choose a connected TV, then start sharing.</span>
       </div>
     </section>
 
@@ -252,6 +283,8 @@
       let toastTimer = null;
       const storagePaths = Object.create(null);
       let storageTargetSignature = '';
+      let activeScreenShare = null;
+      let screenShareStarting = false;
       let currentDeviceId = '';
 
       function readObject(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
@@ -279,7 +312,9 @@
         const headers = { ...(options.headers || {}) };
         const auth = deviceToken(device);
         if (auth) headers['X-CMS-TOKEN'] = auth;
-        const response = await fetch(apiUrl(device, path), { ...options, headers, cache: 'no-store' });
+        const requestOptions = { ...options, headers, cache: 'no-store' };
+        if (!device.self) requestOptions.targetAddressSpace = 'local';
+        const response = await fetch(apiUrl(device, path), requestOptions);
         const data = await response.json().catch(() => ({}));
         if (response.status === 401) {
           if (device.self) {
@@ -295,6 +330,131 @@
       function currentDevice() { return devices.find((d) => d.id === currentDeviceId) || { self: true, id: currentDeviceId }; }
       function connectedDevices() { return devices.filter(deviceConnected); }
       function selectedDevices() { return devices.filter((d) => selectedIds.has(d.id) && deviceConnected(d)); }
+      function screenShareTargets() {
+        // The browser is the sender, so every selected TV (including the TV
+        // hosting this CMS) must receive its own peer connection.
+        return selectedDevices();
+      }
+      function newScreenShareId() {
+        return crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : `${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
+      }
+      function waitForIceGathering(peer) {
+        if (peer.iceGatheringState === 'complete') return Promise.resolve();
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return; done = true; clearTimeout(timeout);
+            peer.removeEventListener('icegatheringstatechange', check); resolve();
+          };
+          const check = () => { if (peer.iceGatheringState === 'complete') finish(); };
+          const timeout = setTimeout(finish, 8000);
+          peer.addEventListener('icegatheringstatechange', check); check();
+        });
+      }
+      const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+      async function startScreenShare() {
+        if (activeScreenShare || screenShareStarting) return;
+        if (!window.isSecureContext || !navigator.mediaDevices?.getDisplayMedia) {
+          $('screenShareStatus').textContent = 'Open the HTTPS CMS after installing this TV certificate on the PC.'; return;
+        }
+        const targets = screenShareTargets();
+        if (!targets.length) { $('screenShareStatus').textContent = 'Connect and select at least one TV first.'; return; }
+        screenShareStarting = true; $('startScreenShareButton').disabled = true;
+        let stream; let streamId = ''; const startedTargets = []; const createdPeers = [];
+        try {
+          // Call from the button gesture so the browser can show its screen picker.
+          stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false });
+          streamId = newScreenShareId();
+          $('screenShareStatus').textContent = 'Connecting live video to selected TVs…';
+          const results = await Promise.allSettled(targets.map(async (device) => {
+            await request(device, 'screen-share/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId }) });
+            startedTargets.push(device);
+            await request(device, 'command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'screenShareStart', payload: { streamId } }) });
+            const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+            createdPeers.push(peer);
+            for (const track of stream.getVideoTracks()) {
+              try { track.contentHint = 'motion'; } catch (_) {}
+              const sender = peer.addTrack(track, stream);
+              if (sender.getParameters && sender.setParameters) {
+                try {
+                  const parameters = sender.getParameters();
+                  parameters.encodings = parameters.encodings?.length ? parameters.encodings : [{}];
+                  parameters.encodings[0].maxBitrate = 4_000_000;
+                  parameters.encodings[0].maxFramerate = 30;
+                  parameters.degradationPreference = 'maintain-framerate';
+                  await sender.setParameters(parameters);
+                } catch (_) {
+                  // Older browser/WebView builds may not expose every tuning field.
+                  // Keep the normal negotiated stream working in that case.
+                }
+              }
+            }
+            const offer = await peer.createOffer();
+            await peer.setLocalDescription(offer);
+            await waitForIceGathering(peer);
+            await request(device, 'screen-share/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId, sdp: peer.localDescription.sdp }) });
+            const deadline = Date.now() + 25_000;
+            let answer = null;
+            while (Date.now() < deadline) {
+              const result = await request(device, `screen-share/answer?streamId=${encodeURIComponent(streamId)}&version=1`);
+              if (result.ready && result.version === 1 && result.sdp) { answer = result.sdp; break; }
+              await pause(200);
+            }
+            if (!answer) throw new Error(`${device.name || 'TV'} did not answer the live video connection.`);
+            await peer.setRemoteDescription({ type: 'answer', sdp: answer });
+            return { device, peer };
+          }));
+          const liveConnections = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+          const failed = results.length - liveConnections.length;
+          if (!liveConnections.length) throw new Error('Could not establish a live video connection. Check the TV and local-network permissions.');
+          for (const peer of createdPeers) if (!liveConnections.some((connection) => connection.peer === peer)) peer.close();
+          const liveDevices = liveConnections.map((connection) => connection.device);
+          const failedDevices = startedTargets.filter((device) => !liveDevices.some((live) => live.id === device.id));
+          await Promise.allSettled(failedDevices.map((device) => request(device, 'screen-share/stop', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId }),
+          })));
+          activeScreenShare = { stream, streamId, connections: liveConnections, targets: liveDevices, startedTargets, timer: null };
+          screenShareStarting = false; $('stopScreenShareButton').disabled = false;
+          $('screenShareStatus').textContent = `Live video connected to ${liveConnections.length} TV${liveConnections.length === 1 ? '' : 's'}${failed ? `; ${failed} could not connect` : ''}. Audio is off.`;
+          activeScreenShare.timer = setInterval(() => {
+            const share = activeScreenShare; if (!share) return;
+            Promise.allSettled(share.targets.map((device) => request(device, 'screen-share/heartbeat', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId: share.streamId }),
+            })));
+          }, 4000);
+          for (const { device, peer } of liveConnections) {
+            peer.addEventListener('connectionstatechange', () => {
+              if (activeScreenShare && peer.connectionState === 'failed') {
+                $('screenShareStatus').textContent = `${device.name || 'TV'} video connection failed. Check Wi-Fi and try again.`;
+              }
+            });
+          }
+          stream.getVideoTracks()[0].addEventListener('ended', stopScreenShare, { once: true });
+        } catch (error) {
+          screenShareStarting = false; $('startScreenShareButton').disabled = false;
+          createdPeers.forEach((peer) => { try { peer.close(); } catch (_) {} });
+          stream?.getTracks().forEach((track) => track.stop());
+          if (streamId && startedTargets.length) {
+            await Promise.allSettled(startedTargets.map((device) => request(device, 'screen-share/stop', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId }),
+            })));
+          }
+          $('screenShareStatus').textContent = error.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : error.message || 'Could not start screen sharing.';
+        }
+      }
+      async function stopScreenShare() {
+        const share = activeScreenShare; if (!share) return;
+        activeScreenShare = null; clearInterval(share.timer);
+        share.connections.forEach(({ peer }) => { try { peer.close(); } catch (_) {} });
+        share.stream.getTracks().forEach((track) => track.stop());
+        $('startScreenShareButton').disabled = false; $('stopScreenShareButton').disabled = true;
+        $('screenShareStatus').textContent = 'Screen sharing stopped.';
+        await Promise.allSettled(share.startedTargets.map((device) => request(device, 'screen-share/stop', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId: share.streamId }),
+        })));
+      }
+      $('startScreenShareButton').addEventListener('click', startScreenShare);
+      $('stopScreenShareButton').addEventListener('click', stopScreenShare);
       function formatAddress(device) { if (device.self) return location.host; const host = String(device.address || ''); return `${host.includes(':') ? `[${host}]` : host}:${device.port}`; }
       function formatCount(value) { return Number.isFinite(value) ? String(value) : '—'; }
 
@@ -306,6 +466,9 @@
       setTheme(localStorage.getItem('nvCmsTheme') || 'dark');
       $('host').textContent = location.origin;
       $('loginHost').textContent = location.origin;
+      const secureHost = location.hostname.includes(':') ? `[${location.hostname}]` : location.hostname;
+      $('secureCmsLink').href = `https://${secureHost}:18443/`;
+      if (location.protocol === 'https:') $('secureSetup').classList.add('hidden');
 
       async function login(event) {
         if (event) event.preventDefault();
@@ -324,6 +487,18 @@
           $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
           await initialize();
         } catch (error) { say(error.message, true, 'loginMessage'); }
+      }
+
+      async function logoutCms() {
+        const button = $('logoutButton'); button.disabled = true;
+        try {
+          await stopScreenShare();
+          try { await localRequest('logout', { method: 'POST' }); } catch (_) { /* Clear this browser's login even if the TV is unreachable. */ }
+          token = ''; localStorage.removeItem(TOKEN_KEY);
+          $('cms').classList.add('hidden'); $('loginPage').classList.remove('hidden');
+          $('password').value = ''; $('password').focus();
+          say('', false, 'loginMessage');
+        } finally { button.disabled = false; }
       }
 
       function renderDevices() {
@@ -449,7 +624,7 @@
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 2500);
             try {
-              const response = await fetch(apiUrl(device, 'device-info'), { mode: 'cors', cache: 'no-store', signal: controller.signal });
+              const response = await fetch(apiUrl(device, 'device-info'), { mode: 'cors', cache: 'no-store', signal: controller.signal, targetAddressSpace: 'local' });
               const info = await response.json().catch(() => ({}));
               if (!response.ok || info.id !== device.id) return { ...device, online: false };
               return { ...device, ...info, address: device.address || info.address || '', self: false, online: true };
@@ -620,6 +795,7 @@
       $('refreshDevicesButton').addEventListener('click', refreshAll);
       $('themeToggle').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
       $('reloadButton').addEventListener('click', () => runCommand('reloadApp', {}, 'Restart app'));
+      $('logoutButton').addEventListener('click', logoutCms);
       $('loginForm').addEventListener('submit', login);
 
       function storageTargets() {

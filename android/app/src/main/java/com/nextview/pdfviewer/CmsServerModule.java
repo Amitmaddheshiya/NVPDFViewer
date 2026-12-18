@@ -48,7 +48,11 @@ import com.google.zxing.common.BitMatrix;
 public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String MODULE_NAME = "CmsServerModule";
     private static final int PORT = 8081;
+    private static final int SECURE_PORT = 18443;
     private static CmsHttpServer server;
+    private static CmsHttpServer secureServer;
+    private static CmsTlsIdentity tlsIdentity;
+    private static String secureServerIp;
     private static DeviceDiscoveryManager deviceDiscovery;
     private static final String PREFS_NAME = "cms_library";
     private static final String CMS_SESSION_PREFS = "cms_sessions";
@@ -89,17 +93,73 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             server.setCommandListener(this::queueCommand);
             server.setAuthHandler(authHandler());
             server.setDeviceProvider(this::deviceSnapshot);
+            server.setCmsCertificateProvider(this::loadCmsCaCertificate);
+            startSecureServer(new File(reactContext.getFilesDir(), "cms-uploads"));
+            updateHttpCmsCertificate();
             startDeviceDiscovery();
             return;
         }
         try {
             File uploadDirectory = new File(reactContext.getFilesDir(), "cms-uploads");
             if (!uploadDirectory.exists()) uploadDirectory.mkdirs();
-            server = new CmsHttpServer(reactContext, PORT, uploadDirectory, authHandler(), this::queueCommand, this::deviceSnapshot);
+            server = new CmsHttpServer(reactContext, PORT, uploadDirectory, authHandler(),
+                    this::queueCommand, this::deviceSnapshot, null, false);
+            server.setCmsCertificateProvider(this::loadCmsCaCertificate);
             server.start(5000, false);
+            startSecureServer(uploadDirectory);
+            updateHttpCmsCertificate();
             startDeviceDiscovery();
         } catch (IOException ignored) {
             // JS can surface unavailable state through getStatus().
+        }
+    }
+
+    private void updateHttpCmsCertificate() {
+        if (server == null || tlsIdentity == null) return;
+        try { server.setCmsCaCertificate(tlsIdentity.getCaCertificateBytes()); }
+        catch (Exception ignored) { /* HTTP CMS remains available without the download. */ }
+    }
+
+    private synchronized byte[] loadCmsCaCertificate() throws Exception {
+        if (tlsIdentity == null) tlsIdentity = new CmsTlsIdentity(reactContext);
+        return tlsIdentity.getCaCertificateBytes();
+    }
+
+    private synchronized void startSecureServer(File uploadDirectory) {
+        try {
+            if (tlsIdentity == null) tlsIdentity = new CmsTlsIdentity(reactContext);
+        } catch (Exception unavailable) {
+            android.util.Log.e("CmsServerModule", "Could not initialize secure CMS certificate identity", unavailable);
+            return;
+        }
+        String ipAddress;
+        try { ipAddress = localIpAddress(); }
+        catch (Exception unavailable) {
+            android.util.Log.e("CmsServerModule", "Could not find TV IP for secure CMS", unavailable);
+            return;
+        }
+        if (secureServer != null && ipAddress.equals(secureServerIp)) {
+            secureServer.setCommandListener(this::queueCommand);
+            secureServer.setAuthHandler(authHandler());
+            secureServer.setDeviceProvider(this::deviceSnapshot);
+            return;
+        }
+        try {
+            if (secureServer != null) {
+                secureServer.stop();
+                secureServer = null;
+                secureServerIp = null;
+            }
+            byte[] caCertificate = tlsIdentity.getCaCertificateBytes();
+            CmsHttpServer candidate = new CmsHttpServer(reactContext, SECURE_PORT, uploadDirectory,
+                    authHandler(), this::queueCommand, this::deviceSnapshot, caCertificate, true);
+            candidate.makeSecure(tlsIdentity.createServerSocketFactory(ipAddress), null);
+            candidate.start(5000, false);
+            secureServer = candidate;
+            secureServerIp = ipAddress;
+        } catch (Exception error) {
+            android.util.Log.e("CmsServerModule", "Could not start secure CMS on port " + SECURE_PORT, error);
+            // Keep the existing HTTP CMS available if secure identity setup fails.
         }
     }
 
@@ -206,6 +266,12 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             server.setCommandListener(this::queueCommand);
             server.setAuthHandler(authHandler());
             server.setState(state.toHashMap());
+            if (secureServer != null) {
+                secureServer.setCommandListener(this::queueCommand);
+                secureServer.setAuthHandler(authHandler());
+                secureServer.setDeviceProvider(this::deviceSnapshot);
+                secureServer.setState(state.toHashMap());
+            }
             // A command submitted while Android was recreating the Activity
             // is re-pushed to this now-confirmed live bridge. It remains in
             // the outbox until completeCommand() acknowledges it.
@@ -220,6 +286,7 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
         COMMAND_OUTBOX.remove(id);
         COMMAND_ORDER.remove(id);
         if (server != null) server.completeCommand(id, ok, error);
+        if (secureServer != null) secureServer.completeCommand(id, ok, error);
     }
 
     @ReactMethod
@@ -252,6 +319,19 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void getCmsScreenShareState(Promise promise) {
+        try {
+            JSONObject state = CmsHttpServer.screenShareStateSnapshot();
+            WritableMap result = Arguments.createMap();
+            result.putBoolean("active", state.optBoolean("active", false));
+            result.putString("sessionId", state.optString("sessionId", ""));
+            promise.resolve(result);
+        } catch (Exception error) {
+            promise.reject("SCREEN_SHARE_STATE_ERROR", error.getMessage(), error);
+        }
+    }
+
+    @ReactMethod
     public void getViewerSettings(Promise promise) {
         android.content.SharedPreferences prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         WritableMap result = Arguments.createMap();
@@ -275,6 +355,9 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     @ReactMethod
     public void getCmsQrCode(Promise promise) {
         try {
+            startSecureServer(new File(reactContext.getFilesDir(), "cms-uploads"));
+            // The QR opens the HTTP onboarding page where a PC can download
+            // and install the local CA before visiting the HTTPS CMS.
             String url = "http://" + localIpAddress() + ":" + PORT;
             BitMatrix matrix = new MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, 180, 180);
             Bitmap bitmap = Bitmap.createBitmap(180, 180, Bitmap.Config.ARGB_8888);
