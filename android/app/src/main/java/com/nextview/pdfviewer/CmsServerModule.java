@@ -1,6 +1,7 @@
 package com.nextview.pdfviewer;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
@@ -70,6 +71,8 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String PLAYBACK_ERRORS_KEY = "playback_error_log";
     private static final String LAST_PLAYBACK_INTENT_KEY = "last_playback_intent";
     private final ReactApplicationContext reactContext;
+    private ScreenPreviewCapture screenPreviewCapture;
+    private volatile String screenPreviewSessionId;
     // Commands stay in this outbox until JavaScript explicitly acknowledges
     // them. The old poll-and-remove queue could lose a button press if the
     // React bridge was busy or reloading at the instant it polled.
@@ -336,6 +339,55 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public synchronized void startScreenPreview(String sessionId, Promise promise) {
+        try {
+            if (sessionId == null || !sessionId.matches("[A-Za-z0-9_-]{12,80}")) throw new IllegalArgumentException("Invalid preview session.");
+            if (screenPreviewCapture == null) screenPreviewCapture = new ScreenPreviewCapture(reactContext);
+            screenPreviewCapture.start(sessionId);
+            screenPreviewSessionId = sessionId;
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("PREVIEW_START_ERROR", error.getMessage(), error);
+        }
+    }
+
+    @ReactMethod
+    public synchronized void stopScreenPreview(String sessionId, Promise promise) {
+        try {
+            if (sessionId != null && sessionId.equals(screenPreviewSessionId)) {
+                if (screenPreviewCapture != null) screenPreviewCapture.stop();
+                screenPreviewSessionId = null;
+                CmsHttpServer.clearPreview(sessionId);
+            }
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("PREVIEW_STOP_ERROR", error.getMessage(), error);
+        }
+    }
+
+    @ReactMethod
+    public void startTvLivePreview(String sessionId, Promise promise) {
+        try {
+            if (sessionId == null || !sessionId.matches("[A-Za-z0-9_-]{12,80}")) throw new IllegalArgumentException("Invalid live-preview session.");
+            android.app.Activity activity = getCurrentActivity();
+            if (activity == null || activity.isFinishing()) throw new IllegalStateException("The TV app is not ready to request live preview.");
+            Intent intent = new Intent(activity, TvLivePreviewActivity.class).putExtra(TvLivePreviewActivity.EXTRA_SESSION_ID, sessionId);
+            activity.startActivity(intent);
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("LIVE_PREVIEW_START_ERROR", error.getMessage(), error); }
+    }
+
+    @ReactMethod
+    public void stopTvLivePreview(String sessionId, Promise promise) {
+        try {
+            CmsHttpServer.clearLivePreview(sessionId);
+            Intent stop = new Intent(reactContext, MobileScreenShareService.class).setAction(MobileScreenShareService.ACTION_STOP);
+            reactContext.startService(stop);
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("LIVE_PREVIEW_STOP_ERROR", error.getMessage(), error); }
+    }
+
+    @ReactMethod
     public void getViewerSettings(Promise promise) {
         android.content.SharedPreferences prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         WritableMap result = Arguments.createMap();
@@ -427,8 +479,16 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             android.content.SharedPreferences prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             JSONArray errors = new JSONArray(prefs.getString(PLAYBACK_ERRORS_KEY, "[]"));
             JSONArray updated = new JSONArray();
-            int start = Math.max(0, errors.length() - 24);
-            for (int index = start; index < errors.length(); index++) updated.put(errors.get(index));
+            long cutoff = System.currentTimeMillis() - 15_000L;
+            for (int index = 0; index < errors.length(); index++) {
+                JSONObject oldEntry = errors.optJSONObject(index);
+                if (oldEntry != null && oldEntry.optLong("at", 0) > cutoff) updated.put(oldEntry);
+            }
+            while (updated.length() > 24) {
+                JSONArray bounded = new JSONArray();
+                for (int index = updated.length() - 24; index < updated.length(); index++) bounded.put(updated.get(index));
+                updated = bounded;
+            }
             JSONObject entry = new JSONObject();
             entry.put("at", System.currentTimeMillis());
             entry.put("source", source == null || source.trim().isEmpty() ? "Playback" : source.trim());
@@ -571,11 +631,14 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
                 ReadableMap item = items.getMap(index);
                 if (item != null) {
                     String uri = item.getString("uri");
-                    if (uri != null && "file".equals(Uri.parse(uri).getScheme())
-                            && new File(Uri.parse(uri).getPath()).exists()) {
+                    Uri parsed = uri == null ? null : Uri.parse(uri);
+                    boolean usable = parsed != null && ("content".equals(parsed.getScheme())
+                            || ("file".equals(parsed.getScheme()) && new File(parsed.getPath()).exists()));
+                    if (usable) {
                         org.json.JSONObject entry = new org.json.JSONObject();
                         entry.put("uri", uri);
                         entry.put("name", item.hasKey("name") ? item.getString("name") : "PDF document");
+                        entry.put("type", item.hasKey("type") ? item.getString("type") : "pdf");
                         saved.put(entry);
                     }
                 }
@@ -595,10 +658,21 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             for (int index = 0; index < saved.length(); index++) {
                 org.json.JSONObject entry = saved.getJSONObject(index);
                 String uri = entry.optString("uri");
-                if ("file".equals(Uri.parse(uri).getScheme()) && new File(Uri.parse(uri).getPath()).exists()) {
+                Uri parsed = Uri.parse(uri);
+                if (("content".equals(parsed.getScheme())
+                        || ("file".equals(parsed.getScheme()) && new File(parsed.getPath()).exists()))) {
                     WritableMap item = Arguments.createMap();
                     item.putString("uri", uri);
                     item.putString("name", entry.optString("name", "PDF document"));
+                    String type = entry.optString("type", "");
+                    if (type.isEmpty()) {
+                        String lowerName = item.getString("name").toLowerCase(java.util.Locale.ROOT);
+                        type = lowerName.endsWith(".pdf") ? "pdf"
+                                : (lowerName.endsWith(".mp4") || lowerName.endsWith(".m4v") || lowerName.endsWith(".webm")
+                                || lowerName.endsWith(".3gp") || lowerName.endsWith(".mkv") || lowerName.endsWith(".avi")
+                                || lowerName.endsWith(".mov") || lowerName.endsWith(".mpeg") || lowerName.endsWith(".ts")) ? "video" : "image";
+                    }
+                    item.putString("type", type);
                     result.pushMap(item);
                 }
             }
@@ -665,6 +739,9 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
 
     @Override
     public void invalidate() {
+        if (screenPreviewCapture != null) screenPreviewCapture.stop();
+        screenPreviewSessionId = null;
+        CmsHttpServer.clearActivePreview();
         super.invalidate();
     }
 }

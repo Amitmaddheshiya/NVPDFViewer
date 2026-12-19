@@ -370,7 +370,7 @@ function App() {
           const webRotation = ((Number(intent.rotation ?? savedWebPlayback?.rotation) || 0) % 360 + 360) % 360;
           setWebPlayback({ kind: intent.kind, url: intent.url, videoId: intent.videoId || '', rotation: webRotation });
           setAdsAutoSuppressed(true);
-        } else if (intent?.type === 'pdf' && saved.length > 0) {
+      } else if (intent?.type === 'pdf' && saved.length > 0) {
           const pdfRotation = ((Number(intent.rotation) || 0) % 360 + 360) % 360;
           rotationRef.current = pdfRotation;
           setRotation(pdfRotation);
@@ -516,25 +516,29 @@ function App() {
 
   const loadDocument = async (index, startPage = 0, sourcePlaylist = playlist) => {
     const item = sourcePlaylist[index];
-    if (!item || !PDFRendererModule) {
-      return;
-    }
+    if (!item) return;
     setLoading(true);
     try {
-      await PDFRendererModule.closeDocument().catch(() => {});
-      const document = await PDFRendererModule.openDocument(item.uri);
-      const requestedPage = startPage === 'last' ? document.pageCount - 1 : Math.floor(Number(startPage) || 0);
-      const targetPage = Math.max(0, Math.min(document.pageCount - 1, requestedPage));
-      const documentRotation = rotationRef.current;
-      const result = await PDFRendererModule.renderPage(targetPage, 1600, 900, documentRotation);
+      await PDFRendererModule?.closeDocument?.().catch(() => {});
+      const type = item.type || (/\.pdf$/i.test(item.name || item.uri || '') ? 'pdf' : /\.(mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i.test(item.name || item.uri || '') ? 'video' : 'image');
+      let targetPage = 0; let documentPageCount = 1; let resultImage = null;
+      if (type === 'pdf') {
+        if (!PDFRendererModule) throw new Error('PDF renderer is unavailable.');
+        const document = await PDFRendererModule.openDocument(item.uri);
+        const requestedPage = startPage === 'last' ? document.pageCount - 1 : Math.floor(Number(startPage) || 0);
+        targetPage = Math.max(0, Math.min(document.pageCount - 1, requestedPage));
+        documentPageCount = document.pageCount;
+        resultImage = (await PDFRendererModule.renderPage(targetPage, 1600, 900, rotationRef.current)).base64;
+      }
       setDocumentIndex(index);
       setPdfUri(item.uri);
-      setPageCount(document.pageCount);
+      setPageCount(documentPageCount);
       setPage(targetPage);
-      setRotation(documentRotation);
-      setPageImage(result.base64);
+      setPageImage(type === 'image' ? item.uri : resultImage);
+      setLoading(false);
+      setCleanMode(true);
       setFocusedControl(targetPage > 0 ? 'previous' : 'next');
-      savePlaybackIntent({ type: 'pdf', index, page: targetPage, rotation: documentRotation });
+      savePlaybackIntent({ type: 'pdf', index, page: targetPage, rotation: rotationRef.current });
     } catch (error) {
       recordPlaybackError('PDF', error);
       Alert.alert('Unable to open PDF', error.message || 'This file could not be opened.');
@@ -556,14 +560,14 @@ function App() {
       const documents = [];
       for (const uri of Array.from(selectedUris || [])) {
         const imported = await CmsServerModule.importPdf(uri, fileNameFromUri(uri));
-        documents.push({ uri: imported.uri, name: imported.name });
+        documents.push({ uri: imported.uri, name: imported.name, type: 'pdf' });
       }
       if (documents.length === 0) {
         return;
       }
       playlistRef.current = documents;
       setPlaylist(documents);
-      setCleanMode(false);
+      setCleanMode(true);
       await loadDocument(0, 0, documents);
     } catch (error) {
       if (error.code !== 'CANCELLED') {
@@ -574,9 +578,35 @@ function App() {
     }
   };
 
+  const openLibraryMedia = async () => {
+    if (!FilePickerModule?.pickLibraryMedia) {
+      Alert.alert('Setup error', 'The image/video picker is not available in this build.');
+      return;
+    }
+    try {
+      const selected = await FilePickerModule.pickLibraryMedia();
+      const additions = Array.from(selected || []).filter((item) => item?.uri && ['image', 'video'].includes(item.type));
+      if (!additions.length) return;
+      const merged = [...playlistRef.current, ...additions];
+      playlistRef.current = merged; setPlaylist(merged); setTimerEnabled(false);
+      setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
+      if (adsActive) await stopAds(false);
+      setAdsAutoSuppressed(true); setCleanMode(true);
+      await loadDocument(merged.length - additions.length, 0, merged);
+    } catch (error) {
+      if (error.code !== 'CANCELLED') Alert.alert('Unable to select media', error.message || 'Choose image or video files.');
+    }
+  };
+
   const nextSlide = async () => {
     if (loading) return;
-    if (page < pageCount - 1) {
+    const currentItem = playlist[documentIndex];
+    if (currentItem?.type === 'video') {
+      if (documentIndex < playlist.length - 1) await loadDocument(documentIndex + 1);
+      else if (timerEnabled && playlist.length) await loadDocument(0);
+      return;
+    }
+    if ((currentItem?.type || 'pdf') === 'pdf' && page < pageCount - 1) {
       await renderPage(page + 1);
     } else if (documentIndex < playlist.length - 1) {
       await loadDocument(documentIndex + 1);
@@ -593,7 +623,10 @@ function App() {
 
   const previousSlide = async () => {
     if (loading) return;
-    if (page > 0) {
+    const currentItem = playlist[documentIndex];
+    if (currentItem?.type === 'video' || currentItem?.type === 'image') {
+      if (documentIndex > 0) await loadDocument(documentIndex - 1, 'last');
+    } else if (page > 0) {
       await renderPage(page - 1);
     } else if (documentIndex > 0) {
       await loadDocument(documentIndex - 1, 'last');
@@ -609,6 +642,11 @@ function App() {
     const nextRotation = (rotation + 90) % 360;
     rotationRef.current = nextRotation;
     setRotation(nextRotation);
+    const item = playlist[documentIndex];
+    if (item?.type === 'image' || item?.type === 'video') {
+      savePlaybackIntent({ type: 'pdf', index: documentIndex, page, rotation: nextRotation });
+      return Promise.resolve();
+    }
     return renderPage(page, nextRotation);
   });
   const fullscreenAction = () => setCleanMode((value) => !value);
@@ -619,6 +657,7 @@ function App() {
   };
 
   const appendCmsPdf = async (item) => {
+    item.type = item.type || 'pdf';
     const updatedPlaylist = [...playlistRef.current, item];
     playlistRef.current = updatedPlaylist;
     setPlaylist(updatedPlaylist);
@@ -740,12 +779,12 @@ function App() {
 
   const openSavedPdfViewer = async () => {
     const saved = playlistRef.current;
-    if (!saved.length) throw new Error('No saved PDF is available. Upload or open a PDF first.');
+    if (!saved.length) throw new Error('The library is empty. Upload PDFs, images or videos first.');
     // Choosing the PDF viewer explicitly must not be immediately overridden
     // by the USB auto-play policy.
     setAdsAutoSuppressed(true);
     await stopAds(false);
-    setCleanMode(false);
+    setCleanMode(true);
     await loadDocument(0, 0, saved);
   };
 
@@ -817,6 +856,16 @@ function App() {
       if (type === 'screenShareStart') {
         // The CMS browser owns capture permission. Unlock the TV viewer so it
         // can display incoming live video while retaining playback state below.
+      } else if (type === 'previewStart') {
+        if (!CmsServerModule?.startScreenPreview) throw new Error('Live TV preview is unavailable in this app version.');
+        await CmsServerModule.startScreenPreview(data.sessionId);
+      } else if (type === 'previewStop') {
+        await CmsServerModule?.stopScreenPreview?.(data.sessionId);
+      } else if (type === 'livePreviewStart') {
+        if (!CmsServerModule?.startTvLivePreview) throw new Error('Live WebRTC preview is unavailable in this app version.');
+        await CmsServerModule.startTvLivePreview(data.sessionId);
+      } else if (type === 'livePreviewStop') {
+        await CmsServerModule?.stopTvLivePreview?.(data.sessionId);
       } else if (type === 'webPlay') {
         if (cmsScreenSessionId) throw new Error('Stop PC screen sharing before starting web playback.');
         if (!['web', 'youtube'].includes(data.kind) || !data.url) throw new Error('The CMS sent an invalid web playback link.');
@@ -836,17 +885,24 @@ function App() {
       } else if (type === 'uploadPdf' && data.uri) {
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         if (adsActive) await stopAds(false);
-        await appendCmsPdf({ uri: data.uri, name: data.name || fileNameFromUri(data.uri) });
+        await appendCmsPdf({ uri: data.uri, name: data.name || fileNameFromUri(data.uri), type: 'pdf' });
+      } else if (type === 'uploadMedia' && data.uri && ['image', 'video'].includes(data.type)) {
+        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
+        if (adsActive) await stopAds(false);
+        const item = { uri: data.uri, name: data.name || fileNameFromUri(data.uri), type: data.type };
+        const updated = [...playlistRef.current, item];
+        playlistRef.current = updated; setPlaylist(updated); setAdsAutoSuppressed(true);
+        if (!pdfUri) await loadDocument(updated.length - 1, 0, updated);
       } else if (type === 'uploadAds' && data.uri) {
         // Rescan after every CMS upload. The scanner maintains the intended
         // source priority: pendrive Ads, public TV Ads, then CMS-saved Ads.
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
       } else if (type === 'previous') {
-        if (!pdfUri) throw new Error('Open a PDF before using Previous.');
+        if (!pdfUri) throw new Error('Open the library playlist before using Previous.');
         await previousAction();
       } else if (type === 'next') {
-        if (!pdfUri) throw new Error('Open a PDF before using Next.');
+        if (!pdfUri) throw new Error('Open the library playlist before using Next.');
         await nextAction();
       } else if (type === 'rotate' && webPlayback) {
         rotateWebPlayback();
@@ -855,7 +911,7 @@ function App() {
       } else if (type === 'fullscreen' && pdfUri) {
         fullscreenAction();
       } else if (type === 'timer') {
-        if (!pdfUri) throw new Error('Open a PDF before turning on the timer.');
+        if (!pdfUri) throw new Error('Open the library playlist before turning on the timer.');
         timerAction();
       } else if (type === 'timerSeconds') {
         timerSecondsAction(data.seconds);
@@ -926,7 +982,7 @@ function App() {
           [seekMs]
         );
       } else {
-        throw new Error('This command is unavailable because no PDF is open.');
+        throw new Error('This command is unavailable because no library item is open.');
       }
       CmsServerModule?.completeCommand?.(id, true, '');
     } catch (error) {
@@ -1011,7 +1067,8 @@ function App() {
 
   // One timeout per displayed page gives every page its configured duration.
   useEffect(() => {
-    if (!timerEnabled || !pdfUri || loading) return undefined;
+    const currentItem = playlist[documentIndex];
+    if (!timerEnabled || !pdfUri || currentItem?.type === 'video' || loading) return undefined;
     const timer = setTimeout(() => {
       nextSlideRef.current?.();
     }, timerSeconds * 1000);
@@ -1251,8 +1308,30 @@ function App() {
   }
 
   if (pdfUri) {
+    const libraryItem = playlist[documentIndex];
+    const libraryType = libraryItem?.type || 'pdf';
     const canGoPrevious = page > 0 || documentIndex > 0;
     const canGoNext = page < pageCount - 1 || documentIndex < playlist.length - 1;
+    const quarterTurn = rotation === 90 || rotation === 270;
+    const mediaStage = {
+      width: quarterTurn ? screenHeight : screenWidth,
+      height: quarterTurn ? screenWidth : screenHeight,
+      position: 'absolute', top: (screenHeight - (quarterTurn ? screenWidth : screenHeight)) / 2,
+      left: (screenWidth - (quarterTurn ? screenHeight : screenWidth)) / 2,
+      transform: rotation ? [{ rotate: `${rotation}deg` }] : [],
+    };
+    const renderLibraryItem = () => {
+      if (libraryType === 'video') return <AdsVideoView
+        key={`library-video-${libraryItem.uri}-${documentIndex}`}
+        style={styles.pdfImage}
+        source={libraryItem.uri}
+        muted={false}
+        onAdComplete={() => nextSlideRef.current?.()}
+        onAdError={(event) => { recordPlaybackError('Library video', event?.nativeEvent?.message || libraryItem.name || 'Video playback failed.'); nextSlideRef.current?.(); }}
+      />;
+      if (libraryType === 'image') return pageImage ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null;
+      return pageImage && !loading ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null;
+    };
     const viewerButton = (id, label, onPress, disabled = false) => (
       <TouchableOpacity
         key={id}
@@ -1277,8 +1356,8 @@ function App() {
           onPress={() => {
             setCleanMode(false);
           }}
-          accessibilityLabel="Show PDF controls">
-          {pageImage ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null}
+          accessibilityLabel="Show playlist controls">
+          {libraryType === 'pdf' ? renderLibraryItem() : <View style={[styles.libraryMediaStage, mediaStage]}>{renderLibraryItem()}</View>}
           {loading ? <ActivityIndicator size="large" color="#fff" style={styles.loader} /> : null}
           {cmsQr ? <Text style={styles.ipOverlay}>{cmsQr.url}</Text> : null}
         </TouchableOpacity>
@@ -1290,13 +1369,13 @@ function App() {
         <View style={styles.viewerHeader}>
           <View style={styles.headerText}>
             <Text style={styles.filename} numberOfLines={1}>{playlist[documentIndex]?.name || fileNameFromUri(pdfUri)}</Text>
-            <Text style={styles.playlistInfo}>PDF {documentIndex + 1} of {playlist.length}</Text>
+            <Text style={styles.playlistInfo}>{libraryType.toUpperCase()} {documentIndex + 1} of {playlist.length}</Text>
           </View>
-          <Text style={styles.pageInfo}>Page {page + 1} / {pageCount}</Text>
+          {libraryType === 'pdf' ? <Text style={styles.pageInfo}>Page {page + 1} / {pageCount}</Text> : null}
           {cmsQr ? <Image source={{ uri: cmsQr.base64 }} style={styles.cmsQr} accessibilityLabel={`CMS QR code: ${cmsQr.url}`} /> : null}
         </View>
         <View style={styles.viewer}>
-          {pageImage && !loading ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null}
+          {libraryType === 'pdf' ? renderLibraryItem() : <View style={[styles.libraryMediaStage, mediaStage]}>{renderLibraryItem()}</View>}
           {loading ? <ActivityIndicator size="large" color="#fff" style={styles.loader} /> : null}
           {cmsQr ? <Text style={styles.ipOverlay}>{cmsQr.url}</Text> : null}
         </View>
@@ -1309,7 +1388,7 @@ function App() {
             {viewerButton('timer', timerEnabled ? 'Timer ON (Loop)' : 'Timer OFF', timerAction)}
             {viewerButton('timerSet', `Timer ${timerSeconds}s`, () => timerSecondsAction(TIMER_VALUES[(TIMER_VALUES.indexOf(timerSeconds) + 1) % TIMER_VALUES.length]))}
             {viewerButton('fullscreen', 'Full screen', fullscreenAction)}
-            {viewerButton('clear', 'Clear PDFs', clearLibrary)}
+            {viewerButton('clear', 'Clear library', clearLibrary)}
             {viewerButton('exit', 'Close', closeViewer)}
           </View>
         </View>
@@ -1335,13 +1414,13 @@ function App() {
         <View style={[styles.homeButtonSection, isLandscape && styles.homeButtonSectionLandscape]}>
           <TouchableOpacity
             accessible={true}
-            accessibilityLabel="Open PDF playlist"
+            accessibilityLabel="Open library playlist"
             hasTVPreferredFocus={homeFocused === 'pdf'}
             focusable={true}
             style={[styles.button, homeFocused === 'pdf' && styles.buttonFocused, isLandscape && styles.buttonLandscape]}
             onFocus={() => setHomeFocused('pdf')}
-            onPress={openPdfs}>
-            <Text style={styles.buttonText}>Open PDFs</Text>
+            onPress={() => (playlistRef.current.length ? openSavedPdfViewer() : openPdfs())}>
+            <Text style={styles.buttonText}>Open library</Text>
           </TouchableOpacity>
           <TouchableOpacity
             accessible={true}
@@ -1440,6 +1519,7 @@ const styles = StyleSheet.create({
   cmsQr: { width: 94, height: 94, marginLeft: 18, backgroundColor: '#fff', borderRadius: 4 },
   viewer: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   pdfImage: { width: '100%', height: '100%' },
+  libraryMediaStage: { position: 'absolute', overflow: 'hidden', backgroundColor: '#000' },
   controlPanel: { paddingTop: 8, paddingBottom: 16, backgroundColor: '#202020' },
   focusHint: { color: '#FFD600', fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 8, letterSpacing: 1 },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 10, flexWrap: 'wrap' },

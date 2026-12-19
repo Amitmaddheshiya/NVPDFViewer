@@ -11,6 +11,8 @@
     <!-- Start the TV viewer after a device reboot. The receiver makes a
          best-effort launch of Tailscale first, then returns to this app. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Needed for hands-free USB Ads scanning on Android 11+ TV devices. The
          system settings page asks the owner to grant this manually. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -95,5 +97,31 @@
             <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
       </activity>
+
+      <activity
+        android:name=".MobileScreenShareActivity"
+        android:label="NVPDF Phone Screen Share"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:theme="@style/AppTheme">
+        <intent-filter>
+          <action android:name="android.intent.action.VIEW" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <category android:name="android.intent.category.BROWSABLE" />
+          <data android:scheme="nvpdf" android:host="mobile-screen-share" />
+        </intent-filter>
+      </activity>
+
+      <activity
+        android:name=".TvLivePreviewActivity"
+        android:label="TV Live Preview Permission"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:theme="@style/AppTheme" />
+
+      <service
+        android:name=".MobileScreenShareService"
+        android:exported="false"
+        android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

@@ -23,8 +23,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Launcher packages use this to recognize an icon update. Keep it
         // increasing for each APK that is installed over an older build.
-        versionCode 6
-        versionName "1.0.5"
+        versionCode 10
+        versionName "1.0.9"
     }
 
     signingConfigs {
@@ -60,6 +60,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.android.exoplayer:exoplayer:2.19.1")
+    // Native Android MediaProjection sender for phone-to-TV screen sharing.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
 

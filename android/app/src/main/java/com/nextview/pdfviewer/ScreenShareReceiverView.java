@@ -1,11 +1,13 @@
 package com.nextview.pdfviewer;
 
+import android.app.Activity;
 import android.graphics.Color;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -22,11 +24,17 @@ import java.io.InputStream;
 /** WebRTC receiver surface for the PC browser's live screen stream. */
 final class ScreenShareReceiverView extends FrameLayout {
     private final WebView webView;
+    private final Activity activity;
     private String sessionId = "";
     private boolean pageLoaded;
+    private boolean immersiveModeApplied;
+    private int previousSystemUiVisibility;
 
     ScreenShareReceiverView(ThemedReactContext context) {
         super(context);
+        activity = context.getCurrentActivity();
+        setClipToPadding(false);
+        setClipChildren(false);
         setBackgroundColor(Color.BLACK);
         webView = new WebView(context);
         webView.setBackgroundColor(Color.BLACK);
@@ -46,7 +54,18 @@ final class ScreenShareReceiverView extends FrameLayout {
         webView.addJavascriptInterface(new ReceiverBridge(context), "ScreenReceiver");
         addView(webView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        setImmersiveMode(true);
         loadReceiverPage(context);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        setImmersiveMode(true);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) setImmersiveMode(true);
     }
 
     void setSessionId(String value) {
@@ -105,6 +124,26 @@ final class ScreenShareReceiverView extends FrameLayout {
         webView.loadUrl("about:blank");
         webView.removeJavascriptInterface("ScreenReceiver");
         webView.destroy();
+        setImmersiveMode(false);
+    }
+
+    private void setImmersiveMode(boolean enabled) {
+        if (activity == null || activity.getWindow() == null) return;
+        View decor = activity.getWindow().getDecorView();
+        if (enabled) {
+            if (!immersiveModeApplied) previousSystemUiVisibility = decor.getSystemUiVisibility();
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            decor.setSystemUiVisibility(flags);
+            immersiveModeApplied = true;
+        } else if (immersiveModeApplied) {
+            decor.setSystemUiVisibility(previousSystemUiVisibility);
+            immersiveModeApplied = false;
+        }
     }
 
     private static final class ReceiverBridge {

@@ -18,6 +18,7 @@ This is a practical guide to how the project is organized, how its main flows wo
 12. [How to make common changes](#how-to-make-common-changes)
 13. [Troubleshooting](#troubleshooting)
 14. [Current limits and useful notes](#current-limits-and-useful-notes)
+15. [Live TV preview in CMS](#live-tv-preview-in-cms)
 
 ## What the app does
 
@@ -89,13 +90,13 @@ The browser CMS does not render PDFs or directly change React state. It asks the
 3. On first use, enter the numeric password in the TV login screen. The login validation is performed by the Android native module. After a successful first login, the accepted password is stored on that TV.
 4. After authentication, the app checks whether Ads storage access is enabled. If it is off, Android opens the app-specific **All files access** settings page directly, without an in-app prompt. The owner must switch on access there; apps cannot silently grant this special permission. When you return, the app checks again and starts an Ads scan automatically if permission was granted. If access stays off, the app does not reopen settings repeatedly during that session; choosing **Ads** opens the settings page again.
 5. The home screen shows a QR code and the TV's local CMS address.
-6. Use **Open PDFs** to select PDFs, or **Ads** to scan for Ads media.
+6. Use **Open library** to start the saved PDF/image/video playlist. If the library is empty, the app opens the PDF picker. Use **Ads** for the separate USB Ads player.
 
 The password entry accepts numbers only. The browser CMS uses the same native login validator as the TV app. A saved password survives normal app restarts and app updates; Android Clear Data or uninstall clears it.
 
 ### Home screen
 
-- **Open PDFs** opens Android's document picker and supports selecting multiple PDFs.
+- **Open library** starts saved PDFs, images and videos in sequence. If no saved library exists, it opens Android's multi-select PDF picker. In the CMS, upload PDFs with **Upload PDFs**, upload images/videos with **Upload images / videos**, then choose **Open playlist**.
 - **Ads** asks the native scanner to find supported Ads media, requesting access if needed.
 - The QR code opens the browser CMS address. Keep the browser device and TV reachable on the same local network; a phone hotspot can serve as that network if both devices join it.
 
@@ -108,7 +109,7 @@ The PDF viewer shows the current filename, document position, page position, and
 - **Timer ON/OFF** starts or stops timed page advance.
 - **Timer N seconds** cycles through 5, 10, 15, 30, and 60 seconds on the TV. The CMS can set a value from 1 to 3600 seconds.
 - **Full screen** hides the controls. Press/select the screen to return to the controls.
-- **Clear PDFs** removes the imported PDF library and saved playlist.
+- **Clear library** removes app-imported library files and the saved playlist. Media selected from Android document providers is removed from the playlist; the original USB/provider files are not deleted.
 - **Close** exits the current PDF viewer.
 
 When timed playback reaches the final page of the final PDF, it returns to the first page and continues. A manual Previous/Next/Rotate action stops the timer.
@@ -209,6 +210,7 @@ Every protected request includes the session token header.
 | `GET /api/device-info` | Return public identity/version metadata for discovery reachability checks. |
 | `POST /api/command` | Submit viewer or Ads controls to the app command queue. |
 | `POST /api/upload` | Upload PDF files to the PDF library. |
+| `POST /api/media-upload` and `POST /api/media-upload-chunk` | Upload library images/videos; large files are sent as bounded chunks and then appended to that TV's library playlist. |
 | `POST /api/ads-upload` | Upload an Ads file. |
 | `POST /api/ads-upload-chunk` | Receive a chunk of a large Ads upload. The browser uses chunks for files over 100 MiB. |
 | `/api/storage/*` | List, create, upload, move, and remove CMS-managed storage items. |
@@ -218,13 +220,15 @@ The CMS accepts a fixed set of command names in `CmsHttpServer.java`. `App.js` a
 
 ### CMS controls
 
-The current CMS page supports multi-TV discovery and selection, connected-TV labels, PDF upload and viewer controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, website/YouTube playback, playback status, health/error cards, and reload. Use **Rename** on a connected TV card to assign a CMS-only label; it is saved in that browser and follows the discovered device ID across refreshes. The TV's Android/network name is unchanged. Below **TV storage**, the health card follows the current selection and reports app version, shared-storage free/total capacity, last successful CMS contact, and recent playback errors from those selected TVs. The `/api/health` endpoint is authenticated; the TV stores at most 25 error records in app-private preferences. PDF/Ads uploads are copied to selected TVs. TV Storage follows the current selection and shows a separate manager for each selected TV, except Select All, which shows only the current CMS host's storage.
+The current CMS page supports multi-TV discovery and selection, connected-TV labels, PDF plus image/video library upload and playlist controls, Ads scan/start/stop/navigation, Ads rotation, Ads upload/clear, video seek, timer controls, website/YouTube playback, playback status, health/error cards, and reload. The **PDF & media library** is one per-TV ordered playlist: PDFs are imported into the app library, while images/videos can be selected in the CMS and uploaded in chunks. Select **Open playlist** to play it; it opens fullscreen by default. Tap/select the screen or press TV Back to reveal playlist controls. TV remote and CMS Previous/Next move through PDF pages and media items. PDFs/images use the configured page timer; videos play until completion before advancing. Library uploads do not enter USB Ads or CMS Ads playback; those remain separate. Use **Rename** on a connected TV card to assign a CMS-only label; it is saved in that browser and follows the discovered device ID across refreshes. The TV's Android/network name is unchanged. Below **TV storage**, the health card follows the current selection and reports app version, shared-storage free/total capacity, last successful CMS contact, and recent playback errors from those selected TVs. The `/api/health` endpoint is authenticated; playback errors expire after 15 seconds and are pruned from the TV's app-private preferences. TV Storage follows the current selection and shows a separate manager for each selected TV, except Select All, which shows only the current CMS host's storage.
 
 ### HTTPS CMS and PC screen share
 
 The regular CMS remains available over HTTP on port `8081`. PC browser capture requires a secure origin, so each TV also starts an HTTPS CMS on port `18443`. On the HTTP login page, download that TV's public certificate and install it in the PC user's **Trusted Root Certification Authorities** store. Then open the secure CMS link and sign in there. HTTP and HTTPS use separate browser origins, so the HTTPS page needs its own first login. Current Chrome may ask permission before an HTTPS page can make HTTP requests to local TVs; allow that prompt for multi-TV control.
 
 The HTTPS identity is per TV install. The private CA key stays in app-private storage; only the public certificate is offered for import. Android Clear Data or uninstall creates a new identity, requiring a new certificate import. A new local IP causes the TV to issue a server certificate for the current IP. The HTTP CMS remains available if HTTPS startup fails. Use this only on a trusted local network; do not forward either port to the public internet.
+
+On Android phones, the CMS offers **Share phone screen** instead of the PC browser capture button. The updated NVPDF APK must also be installed on the phone. The CMS stores selected-TV addresses and short-lived peer tokens behind a random, single-use setup code on the TV hosting that CMS. Tapping **Open NVPDF phone sharing** opens the APK's dedicated Android activity; the user approves the system screen-capture prompt, then a foreground service captures the phone display and sends it directly to each TV over native WebRTC. The persistent Android notification has a **Stop** action; the CMS **Stop sharing** button also stops all selected receivers. Cancelling permission removes the pending TV sessions. The one-time setup code expires after two minutes and is deleted when fetched or cancelled. The phone must stay on the same reachable network as the TVs. Android secure apps may appear black by system design; Android audio, taps, and keyboard input are not shared. iPhone/iPad browser capture is not supported by this Android implementation.
 
 To share, open the secure CMS, connect/select TVs, click **Share PC screen**, and choose a screen, app window, or browser tab in the browser picker. The browser requires this user gesture and capture permission each session. Every selected TV, including the TV serving the current CMS page, receives the live video; **Select all connected** targets every connected TV. The PC browser sends captured video directly to each selected TV over WebRTC; the TV's Android WebView receives and decodes it continuously. The receiver stretches the complete captured image to fill each TV screen without cropping or letterboxing; portrait and landscape aspect ratios can therefore look distorted. The sender prefers motion at up to 30 fps and 4 Mbps per TV connection. HTTPS API calls exchange the WebRTC offer/answer and keep the session alive. Audio and keyboard/mouse input are not sent. The TV shows the video over its current playback, then restores playback after **Stop sharing**, capture ending, or a short network timeout. Each selected TV uses its own direct peer connection, so PC upload bandwidth increases with the number of TVs. Browser local-network permission, network isolation, WebRTC support in Android System WebView, or device connectivity can prevent multi-TV delivery. The TV does not need Android screen-capture permission because capture occurs on the PC.
 
@@ -234,7 +238,7 @@ In the CMS **Web / YouTube** panel, select one or more TVs, enter a website URL 
 
 Each TV opens the content in its own native Android WebView with Android system bars hidden for immersive full-screen playback. The player stage uses the saved Web playback rotation; quarter-turn rotations swap the stage dimensions before rotation so the content still covers the display. YouTube's 16:9 player uses a slightly overscanned cover-sized iframe on portrait stages, filling the display height and cropping a small amount from the sides to avoid edge gaps. Single YouTube videos loop using the video ID as the playlist parameter. The last playback intent is saved locally, including Web/YouTube URL and rotation, PDF playlist index/page/rotation, or Ads item/page/rotation. The app restores it after process restart; for TV reboot, the existing boot receiver must be allowed to launch the app (some TV firmware may require vendor auto-start permission). TV Down rotates Web playback, and CMS Rotate updates its stored angle. Use the TV Back key or **Close web playback** in CMS to remove the page and clear the saved intent. HTTPS errors are not bypassed, local file/content URLs and non-web navigation schemes are blocked, and JavaScript/file access from local storage is not exposed to the page. Websites and YouTube require network access from each TV; DRM, age/privacy restrictions, sites that reject WebViews, regional restrictions, or YouTube playback policy can prevent playback. Audio/video autoplay depends on the website's player and TV WebView build.
 
-The HTTPS server API includes `GET /api/cms-ca.crt`, `POST /api/screen-share/start`, `POST /api/screen-share/offer`, `GET /api/screen-share/answer`, `POST /api/screen-share/heartbeat`, and `POST /api/screen-share/stop`. Video travels peer-to-peer and is not saved on the TV.
+The screen-share API includes `GET /api/cms-ca.crt`, `POST /api/screen-share/start`, `POST /api/screen-share/offer`, `GET /api/screen-share/answer`, `POST /api/screen-share/heartbeat`, and `POST /api/screen-share/stop`. Android phone handoff adds authenticated `POST`/`DELETE /api/screen-share/mobile-config` and a short-lived one-time `GET /api/screen-share/mobile-config?code=…` claim. Video travels peer-to-peer and is not saved on the TV.
 
 ## Remote control behavior
 
@@ -255,13 +259,13 @@ React Native focus callbacks are the primary focus source; the left/right event 
 | Data | Storage | Notes |
 | --- | --- | --- |
 | Accepted app/CMS login password | `SharedPreferences` file `cms_library` | Survives normal restarts and app upgrades; removed by Android Clear Data/uninstall. |
-| PDF playlist | `SharedPreferences` key `playlist` | Contains file URIs and display names; nonexistent file entries are ignored on load. |
-| Imported PDFs | App-private `cms-uploads` directory | Cleared with the PDF library. |
+| Library playlist | `SharedPreferences` key `playlist` | Ordered PDF, image and video entries store URI, display name and media type. CMS uploads live in app-private `cms-uploads`; locally selected image/video `content://` URIs rely on Android's persisted document permission. Missing file entries are skipped on load. |
+| App-imported library media | App-private `cms-uploads` directory | Includes CMS-uploaded PDFs/images/videos; cleared with the library. Local document-provider media is referenced through persisted `content://` permission and is not copied into this directory. |
 | Timer enabled and duration | `SharedPreferences` file `cms_library` | Timer duration is clamped to 1–3600 seconds. |
 | PDF rotation | `SharedPreferences` key `viewer_rotation` | Normalized to a quarter-turn angle and restored at launch. Closing/clearing the viewer resets the active PDF angle. |
 | Ads rotation | `SharedPreferences` key `ads_rotation` | Stored separately; Ads start/stop does not clear it. Restored before Ads playback. |
 | Last playback intent | `SharedPreferences` key `last_playback_intent` | Persists the active Web/YouTube URL and rotation, PDF index/page/rotation, or Ads item/page/rotation; explicit close/stop returns the intent to Home. |
-| Playback errors | `SharedPreferences` key `playback_error_log` | Keeps the most recent 25 Web, PDF, Ads-video, and CMS command errors for the selected-TV CMS health card. |
+| Playback errors | `SharedPreferences` key `playback_error_log` | Keeps up to 25 recent Web, PDF, Ads-video, and CMS command errors; the health API and CMS card automatically expire them after 15 seconds. |
 | CMS device labels and last seen | Browser `localStorage` | Custom TV labels and each TV's last successful CMS contact are scoped to the browser that uses that CMS. |
 | CMS last action | Browser `localStorage` key `nvCmsLastAction` | Keeps the most recently reported CMS action label visible after the CMS page reloads. |
 | CMS uploaded Ads | TV Ads storage / app-managed Ads directory | Scanner priority applies; clearing CMS Ads removes CMS-managed items and keeps manually copied items. |
@@ -332,7 +336,7 @@ Outputs:
 - Debug: `android/app/build/outputs/apk/debug/app-debug.apk`
 - Release: `android/app/build/outputs/apk/release/app-release.apk`
 
-The CMS HTML lives in Android assets and is packaged in the APK; it is not a separately deployed web site. The current Android build targets API 36, supports ARM 32-bit and 64-bit, enables Hermes and the React Native new architecture, and uses app version `1.0.4` / version code `5` in `android/app/build.gradle`.
+The CMS HTML lives in Android assets and is packaged in the APK; it is not a separately deployed web site. The current Android build targets API 36, supports ARM 32-bit and 64-bit, enables Hermes and the React Native new architecture, and uses app version `1.0.9` / version code `10` in `android/app/build.gradle`.
 
 Before distributing an update over an installed APK, increase `versionCode` in `android/app/build.gradle`. Keep the signing key consistent with the installed build; a debug-signed APK is suitable for internal development but not a production signing strategy.
 
@@ -387,3 +391,11 @@ Update `adType()` in `FilePickerModule.java`. Confirm the relevant content is ha
 - A normal app APK does not silently install other APKs; managed-device or manufacturer support is needed for that.
 - TV launchers, storage permissions, USB mount paths, codecs, and boot behavior vary by manufacturer. Test on the actual target models before distributing an update.
 - Keep this document in sync when changing command names, native bridge method signatures, persisted settings, file formats, permission requirements, or build versions.
+
+## Live TV preview in CMS
+
+Each connected TV card has two separate controls. The eye opens the low-rate PixelCopy snapshot preview. The **LIVE** button starts a WebRTC video stream: the CMS creates a receive-only peer, the TV asks Android for MediaProjection approval, then the TV foreground service streams the TV display back to the browser. **Hide preview** and Escape hide the CMS dialog while keeping the current capture session alive; the CMS sends a pause state so the TV disables its outgoing video track. Reopening LIVE on the same TV reuses that session without another Android prompt. **Stop live session**, logout, choosing another TV, the TV notification's Stop action, or expiry after the CMS heartbeat disappears ends capture. A new capture session requires Android approval again.
+
+Snapshot preview is intentionally limited to one TV at a time and roughly 1–2 frames per second at up to 800 pixels wide. WebRTC live preview is also one TV at a time and streams audio-free display video while its session is active. Android requires the TV user to approve screen capture; Android 14+ requires approval for each new capture session. Keeping the same session active avoids repeat prompts until it ends, but leaves the Android capture indicator and ongoing service notification visible. If the CMS heartbeat disappears, the app stops capture as a privacy safeguard; starting again then requires approval. Android secure/DRM surfaces retain the platform's capture protection and can appear black. WebRTC captures the device display, so notifications or other visible system UI may appear in the preview.
+
+The command is handled through the regular authenticated CMS command queue. The frame endpoint also requires that TV's CMS session token and disables caching. When changing this flow, keep the command whitelist in `CmsHttpServer.java`, command handler in `App.js`, native module method, capture lifecycle, authenticated frame endpoint, and CMS eye button/polling in sync.

@@ -36,6 +36,22 @@ class CmsHttpServer extends NanoHTTPD {
     private static volatile long screenShareOfferVersion;
     private static volatile String screenShareOfferSdp;
     private static volatile String screenShareAnswerSdp;
+    private static volatile String activePreviewSessionId;
+    private static volatile long previewActivityAt;
+    private static volatile byte[] previewJpeg;
+    private static volatile String livePreviewSessionId;
+    private static volatile long livePreviewActivityAt;
+    private static volatile long livePreviewBrowserAt;
+    private static volatile String livePreviewOfferSdp;
+    private static volatile String livePreviewAnswerSdp;
+    private static volatile boolean livePreviewPaused;
+    private static final Map<String, MobileShareBootstrap> MOBILE_SHARE_BOOTSTRAPS = new ConcurrentHashMap<>();
+
+    private static final class MobileShareBootstrap {
+        final JSONObject config;
+        final long expiresAt;
+        MobileShareBootstrap(JSONObject config, long expiresAt) { this.config = config; this.expiresAt = expiresAt; }
+    }
 
     interface CommandListener { void onCommand(JSONObject command); }
     interface AuthHandler {
@@ -169,12 +185,24 @@ class CmsHttpServer extends NanoHTTPD {
             if ("/api/screen-share/answer".equals(uri) && Method.GET.equals(session.getMethod())) return cors(getScreenShareAnswer(session));
             if ("/api/screen-share/heartbeat".equals(uri) && Method.POST.equals(session.getMethod())) return cors(screenShareHeartbeat(session));
             if ("/api/screen-share/stop".equals(uri) && Method.POST.equals(session.getMethod())) return cors(stopScreenShare(session));
+            if ("/api/screen-share/mobile-config".equals(uri) && Method.POST.equals(session.getMethod())) return cors(saveMobileShareConfig(session));
+            if ("/api/screen-share/mobile-config".equals(uri) && Method.GET.equals(session.getMethod())) return cors(getMobileShareConfig(session));
+            if ("/api/screen-share/mobile-config".equals(uri) && Method.DELETE.equals(session.getMethod())) return cors(deleteMobileShareConfig(session));
+            if ("/api/preview/frame".equals(uri) && Method.GET.equals(session.getMethod())) return cors(previewFrame(session));
+            if ("/api/live-preview/offer".equals(uri) && Method.POST.equals(session.getMethod())) return cors(saveLivePreviewOffer(session));
+            if ("/api/live-preview/offer".equals(uri) && Method.GET.equals(session.getMethod())) return cors(getLivePreviewOffer(session));
+            if ("/api/live-preview/answer".equals(uri) && Method.POST.equals(session.getMethod())) return cors(saveLivePreviewAnswer(session));
+            if ("/api/live-preview/answer".equals(uri) && Method.GET.equals(session.getMethod())) return cors(getLivePreviewAnswer(session));
+            if ("/api/live-preview/heartbeat".equals(uri) && Method.POST.equals(session.getMethod())) return cors(livePreviewHeartbeat(session));
+            if ("/api/live-preview/stop".equals(uri) && Method.POST.equals(session.getMethod())) return cors(stopLivePreview(session));
             if ("/api/device-info".equals(uri) && Method.GET.equals(session.getMethod())) return cors(deviceInfo());
             // Status is polled by the CMS. A revoked or cleared session must
             // return 401 explicitly so the browser can discard its stale token.
             if ("/api/status".equals(uri)) {
                 if (!authorized(session)) return cors(json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}"));
-                return cors(json(Response.Status.OK, stateJson));
+                JSONObject status = new JSONObject(stateJson);
+                status.put("screenShare", screenShareStateSnapshot());
+                return cors(json(Response.Status.OK, status.toString()));
             }
             if ("/api/health".equals(uri) && Method.GET.equals(session.getMethod())) return cors(deviceHealth(session));
             if ("/api/devices".equals(uri) && Method.GET.equals(session.getMethod())) {
@@ -183,6 +211,8 @@ class CmsHttpServer extends NanoHTTPD {
                 return cors(json(Response.Status.OK, provider == null ? "{\"devices\":[],\"discoveryAvailable\":false}" : provider.snapshot().toString()));
             }
             if ("/api/upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(upload(session));
+            if ("/api/media-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadLibraryMedia(session));
+            if ("/api/media-upload-chunk".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadLibraryMediaChunk(session));
             if ("/api/ads-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAds(session));
             if ("/api/ads-upload-chunk".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAdsChunk(session));
             if ("/api/storage/list".equals(uri) && Method.GET.equals(session.getMethod())) return cors(storageList(session));
@@ -229,6 +259,144 @@ class CmsHttpServer extends NanoHTTPD {
         event.put("type", "uploadPdf");
         event.put("payload", payload);
         return dispatch(event, 12, "{\"name\":\"" + escape(safeName) + "\"}");
+    }
+
+    private Response uploadLibraryMedia(IHTTPSession session) throws Exception {
+        Map<String, String> files = new HashMap<>();
+        try { session.parseBody(files); }
+        catch (Exception error) { return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to parse upload: " + escape(error.getMessage()) + "\"}"); }
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String temporaryPath = files.get("file");
+        String requestedName = session.getParms().get("filename");
+        if (temporaryPath == null || requestedName == null || !isSupportedLibraryMediaName(requestedName)) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Upload a supported image or video file\"}");
+        }
+        if (new File(temporaryPath).length() > 12L * 1024 * 1024) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Large media must be uploaded in chunks\"}");
+        }
+        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._ -]", "_");
+        File destination = new File(uploadDirectory, UUID.randomUUID() + "-" + safeName);
+        try {
+            Files.copy(new File(temporaryPath).toPath(), destination.toPath());
+            Files.deleteIfExists(new File(temporaryPath).toPath());
+        } catch (Exception error) {
+            Files.deleteIfExists(destination.toPath());
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to save media: " + escape(error.getMessage()) + "\"}");
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("uri", Uri.fromFile(destination).toString());
+        payload.put("name", safeName);
+        payload.put("type", isVideoName(safeName) ? "video" : "image");
+        JSONObject event = new JSONObject(); event.put("id", UUID.randomUUID().toString());
+        event.put("type", "uploadMedia"); event.put("payload", payload);
+        return dispatch(event, 15, "{\"name\":\"" + escape(safeName) + "\"}");
+    }
+
+    private boolean isSupportedLibraryMediaName(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp")
+                || lower.endsWith(".heic") || isVideoName(lower);
+    }
+
+    private boolean isVideoName(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")
+                || lower.endsWith(".3gp") || lower.endsWith(".mkv") || lower.endsWith(".avi")
+                || lower.endsWith(".mov") || lower.endsWith(".mpeg") || lower.endsWith(".ts");
+    }
+
+    private Response uploadLibraryMediaChunk(IHTTPSession session) throws Exception {
+        final long chunkBytes = 2L * 1024 * 1024;
+        pruneStaleMediaUploadWorkspaces();
+        Map<String, String> files = new HashMap<>();
+        try { session.parseBody(files); }
+        catch (Exception error) { return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to parse upload chunk: " + escape(error.getMessage()) + "\"}"); }
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String temporaryPath = files.get("file");
+        String uploadId = session.getParms().get("uploadId");
+        String requestedName = session.getParms().get("filename");
+        int chunkIndex; int totalChunks; long fileSize;
+        try {
+            chunkIndex = Integer.parseInt(session.getParms().get("chunkIndex"));
+            totalChunks = Integer.parseInt(session.getParms().get("totalChunks"));
+            fileSize = Long.parseLong(session.getParms().get("fileSize"));
+        } catch (Exception error) { return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid media upload details\"}"); }
+        if (temporaryPath == null || uploadId == null || !uploadId.matches("[A-Za-z0-9_-]{16,80}")
+                || requestedName == null || !isSupportedLibraryMediaName(requestedName)
+                || totalChunks < 1 || totalChunks > 2048 || chunkIndex < 0 || chunkIndex >= totalChunks
+                || fileSize <= 0 || fileSize > 4L * 1024 * 1024 * 1024
+                || totalChunks != Math.max(1, (fileSize + chunkBytes - 1) / chunkBytes)) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid image/video upload chunk\"}");
+        }
+        File temporaryChunk = new File(temporaryPath);
+        long expectedChunkBytes = chunkIndex == totalChunks - 1 ? fileSize - chunkBytes * (totalChunks - 1) : chunkBytes;
+        if (temporaryChunk.length() != expectedChunkBytes) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Media upload chunk has an invalid size\"}");
+        }
+        File chunksDir = new File(context.getCacheDir(), "library-media-" + uploadId);
+        if (!chunksDir.exists() && !chunksDir.mkdirs()) return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Could not create upload workspace\"}");
+        long alreadyReceivedBytes = 0;
+        File[] previousChunks = chunksDir.listFiles((dir, name) -> name.endsWith(".chunk"));
+        if (previousChunks != null) for (File chunk : previousChunks) alreadyReceivedBytes += chunk.length();
+        if (new StatFs(context.getFilesDir().getAbsolutePath()).getAvailableBytes() + alreadyReceivedBytes
+                < fileSize * 2 + 16L * 1024 * 1024) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"The TV needs more free app storage to temporarily receive this video. Free storage and try again.\"}");
+        }
+        File chunkFile = new File(chunksDir, chunkIndex + ".chunk");
+        try {
+            Files.copy(new File(temporaryPath).toPath(), chunkFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(new File(temporaryPath).toPath());
+        } catch (Exception error) {
+            Files.deleteIfExists(chunkFile.toPath());
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to save upload chunk: " + escape(error.getMessage()) + "\"}");
+        }
+        File[] received = chunksDir.listFiles((dir, name) -> name.endsWith(".chunk"));
+        if (received == null || received.length != totalChunks) {
+            return json(Response.Status.OK, "{\"ok\":true,\"chunkReceived\":" + chunkIndex + ",\"totalChunks\":" + totalChunks + "}");
+        }
+        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._ -]", "_");
+        File destination = new File(uploadDirectory, UUID.randomUUID() + "-" + safeName);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(destination)) {
+            byte[] buffer = new byte[64 * 1024];
+            for (int index = 0; index < totalChunks; index++) {
+                File chunk = new File(chunksDir, index + ".chunk");
+                if (!chunk.isFile()) throw new IOException("Upload chunk " + index + " is missing");
+                try (java.io.FileInputStream input = new java.io.FileInputStream(chunk)) {
+                    int count; while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+            }
+        } catch (Exception error) {
+            Files.deleteIfExists(destination.toPath());
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Could not finish media upload: " + escape(error.getMessage()) + "\"}");
+        } finally {
+            File[] leftovers = chunksDir.listFiles();
+            if (leftovers != null) for (File file : leftovers) Files.deleteIfExists(file.toPath());
+            Files.deleteIfExists(chunksDir.toPath());
+        }
+        if (destination.length() != fileSize) {
+            Files.deleteIfExists(destination.toPath());
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Uploaded media size does not match the selected file\"}");
+        }
+        JSONObject payload = new JSONObject(); payload.put("uri", Uri.fromFile(destination).toString());
+        payload.put("name", safeName); payload.put("type", isVideoName(safeName) ? "video" : "image");
+        JSONObject event = new JSONObject(); event.put("id", UUID.randomUUID().toString());
+        event.put("type", "uploadMedia"); event.put("payload", payload);
+        return dispatch(event, 15, "{\"name\":\"" + escape(safeName) + "\"}");
+    }
+
+    /** Remove abandoned temporary uploads without touching active/recent transfers. */
+    private void pruneStaleMediaUploadWorkspaces() {
+        File cache = context.getCacheDir();
+        File[] workspaces = cache.listFiles((directory, name) -> name.startsWith("library-media-"));
+        if (workspaces == null) return;
+        long cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        for (File workspace : workspaces) {
+            if (workspace.isDirectory() && workspace.lastModified() > 0 && workspace.lastModified() < cutoff) {
+                try { deleteRecursively(workspace); }
+                catch (IOException error) { android.util.Log.w("CmsHttpServer", "Could not remove stale media upload workspace", error); }
+            }
+        }
     }
 
     private Response uploadAds(IHTTPSession session) throws Exception {
@@ -562,10 +730,34 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|webPlay|webClose")) {
+        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
         }
         JSONObject payload = body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload");
+        if ("previewStart".equals(type)) {
+            String sessionId = payload.optString("sessionId", "");
+            if (!sessionId.matches("[A-Za-z0-9_-]{12,80}")) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid preview session\"}");
+            synchronized (SCREEN_SHARE_LOCK) {
+                activePreviewSessionId = sessionId;
+                previewActivityAt = System.currentTimeMillis();
+                previewJpeg = null;
+            }
+        } else if ("previewStop".equals(type)) {
+            String sessionId = payload.optString("sessionId", "");
+            synchronized (SCREEN_SHARE_LOCK) {
+                if (sessionId.equals(activePreviewSessionId)) clearPreviewLocked();
+            }
+        } else if ("livePreviewStart".equals(type)) {
+            String sessionId = payload.optString("sessionId", "");
+            if (!sessionId.matches("[A-Za-z0-9_-]{12,80}")) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid live-preview session\"}");
+            synchronized (SCREEN_SHARE_LOCK) {
+                livePreviewSessionId = sessionId; livePreviewActivityAt = System.currentTimeMillis();
+                livePreviewBrowserAt = livePreviewActivityAt;
+                livePreviewOfferSdp = null; livePreviewAnswerSdp = null; livePreviewPaused = false;
+            }
+        } else if ("livePreviewStop".equals(type)) {
+            clearLivePreview(payload.optString("sessionId", ""));
+        }
         if ("webPlay".equals(type)) {
             try {
                 payload = sanitizeWebPlaybackPayload(payload);
@@ -578,6 +770,155 @@ class CmsHttpServer extends NanoHTTPD {
         event.put("type", type);
         event.put("payload", payload);
         return dispatch(event, 5, "{}");
+    }
+
+    private Response previewFrame(IHTTPSession session) {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String sessionId = session.getParms().getOrDefault("sessionId", "");
+        byte[] frame;
+        synchronized (SCREEN_SHARE_LOCK) {
+            expirePreviewLocked();
+            if (activePreviewSessionId == null || !activePreviewSessionId.equals(sessionId)) {
+                return json(Response.Status.GONE, "{\"error\":\"TV preview has ended\"}");
+            }
+            previewActivityAt = System.currentTimeMillis();
+            frame = previewJpeg;
+        }
+        if (frame == null || frame.length == 0) {
+            Response waiting = json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"TV preview is starting\"}");
+            waiting.addHeader("Retry-After", "1");
+            return waiting;
+        }
+        Response response = newFixedLengthResponse(Response.Status.OK, "image/jpeg", new ByteArrayInputStream(frame), frame.length);
+        response.addHeader("Cache-Control", "no-store, max-age=0");
+        return response;
+    }
+
+    static void publishPreviewFrame(String sessionId, byte[] jpeg) {
+        if (jpeg == null || jpeg.length == 0 || jpeg.length > 1_000_000) return;
+        synchronized (SCREEN_SHARE_LOCK) {
+            expirePreviewLocked();
+            if (sessionId != null && sessionId.equals(activePreviewSessionId)) previewJpeg = jpeg;
+        }
+    }
+
+    static boolean isPreviewActive(String sessionId) {
+        synchronized (SCREEN_SHARE_LOCK) {
+            expirePreviewLocked();
+            return sessionId != null && sessionId.equals(activePreviewSessionId);
+        }
+    }
+
+    static void clearActivePreview() {
+        synchronized (SCREEN_SHARE_LOCK) { clearPreviewLocked(); }
+    }
+
+    static void clearPreview(String sessionId) {
+        synchronized (SCREEN_SHARE_LOCK) {
+            if (sessionId != null && sessionId.equals(activePreviewSessionId)) clearPreviewLocked();
+        }
+    }
+
+    private static void expirePreviewLocked() {
+        if (activePreviewSessionId != null && System.currentTimeMillis() - previewActivityAt > 10_000L) clearPreviewLocked();
+    }
+
+    private static void clearPreviewLocked() {
+        activePreviewSessionId = null;
+        previewActivityAt = 0;
+        previewJpeg = null;
+    }
+
+    private Response saveLivePreviewOffer(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session); String id = body.optString("sessionId", "");
+        String sdp = body.optString("sdp", "");
+        if (!id.matches("[A-Za-z0-9_-]{12,80}") || sdp.isEmpty() || sdp.length() > 256_000) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid live-preview offer\"}");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireLivePreviewLocked();
+            if (!id.equals(livePreviewSessionId)) return json(Response.Status.GONE, "{\"error\":\"Live preview ended\"}");
+            livePreviewOfferSdp = sdp; livePreviewAnswerSdp = null; livePreviewActivityAt = System.currentTimeMillis(); livePreviewBrowserAt = livePreviewActivityAt;
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response getLivePreviewOffer(IHTTPSession session) {
+        String id = session.getParms().getOrDefault("sessionId", "");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireLivePreviewLocked();
+            if (!id.equals(livePreviewSessionId) || !id.equals(session.getHeaders().get("x-cms-token"))) return json(Response.Status.GONE, "{\"error\":\"Live preview ended\"}");
+            livePreviewActivityAt = System.currentTimeMillis();
+            if (livePreviewOfferSdp == null) return json(Response.Status.OK, "{\"ready\":false}");
+            JSONObject result = new JSONObject();
+            try { result.put("ready", true); result.put("sdp", livePreviewOfferSdp); }
+            catch (Exception ignored) { }
+            return json(Response.Status.OK, result.toString());
+        }
+    }
+
+    private Response saveLivePreviewAnswer(IHTTPSession session) throws Exception {
+        JSONObject body = requestBody(session); String id = body.optString("sessionId", "");
+        String sdp = body.optString("sdp", "");
+        if (!id.matches("[A-Za-z0-9_-]{12,80}") || !id.equals(session.getHeaders().get("x-cms-token")) || sdp.isEmpty() || sdp.length() > 256_000) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid live-preview answer\"}");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireLivePreviewLocked();
+            if (!id.equals(livePreviewSessionId) || livePreviewOfferSdp == null) return json(Response.Status.GONE, "{\"error\":\"Live preview ended\"}");
+            livePreviewAnswerSdp = sdp; livePreviewActivityAt = System.currentTimeMillis();
+        }
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response getLivePreviewAnswer(IHTTPSession session) {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String id = session.getParms().getOrDefault("sessionId", "");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireLivePreviewLocked();
+            if (!id.equals(livePreviewSessionId)) return json(Response.Status.GONE, "{\"error\":\"Live preview ended\"}");
+            livePreviewActivityAt = System.currentTimeMillis(); livePreviewBrowserAt = livePreviewActivityAt;
+            if (livePreviewAnswerSdp == null) return json(Response.Status.OK, "{\"ready\":false}");
+            JSONObject result = new JSONObject();
+            try { result.put("ready", true); result.put("sdp", livePreviewAnswerSdp); }
+            catch (Exception ignored) { }
+            return json(Response.Status.OK, result.toString());
+        }
+    }
+
+    private Response livePreviewHeartbeat(IHTTPSession session) throws Exception {
+        JSONObject body = requestBody(session); String id = body.optString("sessionId", "");
+        synchronized (SCREEN_SHARE_LOCK) {
+            expireLivePreviewLocked();
+            if (!id.equals(livePreviewSessionId)) return json(Response.Status.GONE, "{\"error\":\"Live preview ended\"}");
+            if (authorized(session)) {
+                livePreviewBrowserAt = System.currentTimeMillis();
+                livePreviewPaused = body.optBoolean("paused", false);
+            }
+            else if (id.equals(session.getHeaders().get("x-cms-token"))) livePreviewActivityAt = System.currentTimeMillis();
+            else return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        }
+        return json(Response.Status.OK, "{\"ok\":true,\"paused\":" + livePreviewPaused + "}");
+    }
+
+    private Response stopLivePreview(IHTTPSession session) throws Exception {
+        JSONObject body = requestBody(session); String id = body.optString("sessionId", "");
+        if (!authorized(session) && !id.equals(session.getHeaders().get("x-cms-token"))) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        clearLivePreview(id);
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private static void expireLivePreviewLocked() {
+        if (livePreviewSessionId != null && System.currentTimeMillis() - livePreviewBrowserAt > 15_000L) clearLivePreviewLocked();
+    }
+
+    static void clearLivePreview(String id) {
+        synchronized (SCREEN_SHARE_LOCK) { if (id != null && id.equals(livePreviewSessionId)) clearLivePreviewLocked(); }
+    }
+
+    private static void clearLivePreviewLocked() {
+        livePreviewSessionId = null; livePreviewActivityAt = 0; livePreviewBrowserAt = 0; livePreviewOfferSdp = null; livePreviewAnswerSdp = null; livePreviewPaused = false;
+    }
+
+    static boolean isLivePreviewActive(String id) {
+        synchronized (SCREEN_SHARE_LOCK) { expireLivePreviewLocked(); return id != null && id.equals(livePreviewSessionId); }
     }
 
     private JSONObject sanitizeWebPlaybackPayload(JSONObject payload) {
@@ -813,6 +1154,49 @@ class CmsHttpServer extends NanoHTTPD {
         return json(Response.Status.OK, "{\"ok\":true}");
     }
 
+    private Response saveMobileShareConfig(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject body = requestBody(session);
+        String code = body.optString("code", "");
+        JSONObject config = body.optJSONObject("config");
+        JSONArray targets = config == null ? null : config.optJSONArray("targets");
+        if (!code.matches("[A-Fa-f0-9]{32}") || targets == null || targets.length() == 0 || targets.length() > 50) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid mobile screen-share setup\"}");
+        }
+        for (int i = 0; i < targets.length(); i++) {
+            JSONObject target = targets.optJSONObject(i);
+            if (target == null || !target.optString("address", "").matches("[A-Za-z0-9:.%_-]{2,80}")
+                    || target.optInt("port", 0) < 1 || target.optInt("port", 0) > 65535
+                    || !target.optString("token", "").matches("[A-Fa-f0-9-]{16,80}")
+                    || !target.optString("streamId", "").matches("[A-Za-z0-9_-]{12,80}")) {
+                return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid target in mobile screen-share setup\"}");
+            }
+        }
+        long now = System.currentTimeMillis();
+        MOBILE_SHARE_BOOTSTRAPS.entrySet().removeIf(entry -> entry.getValue().expiresAt <= now);
+        if (MOBILE_SHARE_BOOTSTRAPS.size() >= 100) return json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"Too many pending mobile screen-share setups\"}");
+        MOBILE_SHARE_BOOTSTRAPS.put(code, new MobileShareBootstrap(config, now + 120_000L));
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
+    private Response getMobileShareConfig(IHTTPSession session) {
+        String code = session.getParms().getOrDefault("code", "");
+        if (!code.matches("[A-Fa-f0-9]{32}")) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid mobile screen-share code\"}");
+        MobileShareBootstrap bootstrap = MOBILE_SHARE_BOOTSTRAPS.remove(code);
+        if (bootstrap == null || bootstrap.expiresAt <= System.currentTimeMillis()) {
+            return json(Response.Status.GONE, "{\"error\":\"Mobile screen-share setup expired. Start again from the CMS.\"}");
+        }
+        return json(Response.Status.OK, bootstrap.config.toString());
+    }
+
+    private Response deleteMobileShareConfig(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        String code = requestBody(session).optString("code", "");
+        if (!code.matches("[A-Fa-f0-9]{32}")) return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid mobile screen-share code\"}");
+        MOBILE_SHARE_BOOTSTRAPS.remove(code);
+        return json(Response.Status.OK, "{\"ok\":true}");
+    }
+
     private boolean authorized(IHTTPSession session) {
         String token = session.getHeaders().get("x-cms-token");
         return token != null && authHandler.isSessionValid(token);
@@ -862,9 +1246,18 @@ class CmsHttpServer extends NanoHTTPD {
                 result.put("storageTotalBytes", JSONObject.NULL);
                 result.put("storageFreeBytes", JSONObject.NULL);
             }
-            String errors = context.getSharedPreferences("cms_library", Context.MODE_PRIVATE)
-                    .getString("playback_error_log", "[]");
-            result.put("playbackErrors", new JSONArray(errors));
+            android.content.SharedPreferences preferences = context.getSharedPreferences("cms_library", Context.MODE_PRIVATE);
+            JSONArray storedErrors = new JSONArray(preferences.getString("playback_error_log", "[]"));
+            JSONArray freshErrors = new JSONArray();
+            long errorCutoff = System.currentTimeMillis() - 15_000L;
+            for (int index = 0; index < storedErrors.length(); index++) {
+                JSONObject entry = storedErrors.optJSONObject(index);
+                if (entry != null && entry.optLong("at", 0) > errorCutoff) freshErrors.put(entry);
+            }
+            if (freshErrors.length() != storedErrors.length()) {
+                preferences.edit().putString("playback_error_log", freshErrors.toString()).apply();
+            }
+            result.put("playbackErrors", freshErrors);
             return json(Response.Status.OK, result.toString());
         } catch (Exception error) {
             return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"TV health information is unavailable\"}");
@@ -875,7 +1268,7 @@ class CmsHttpServer extends NanoHTTPD {
     private Response cors(Response response) {
         response.addHeader("Access-Control-Allow-Origin", "*");
         response.addHeader("Access-Control-Allow-Headers", "Content-Type, X-CMS-TOKEN");
-        response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        response.addHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
         response.addHeader("Access-Control-Allow-Private-Network", "true");
         response.addHeader("Cache-Control", "no-store, max-age=0");
         return response;

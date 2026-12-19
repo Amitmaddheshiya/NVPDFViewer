@@ -16,6 +16,7 @@ import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.Settings;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -45,10 +46,12 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
     private static final String MODULE_NAME = "FilePickerModule";
     private static final int PICK_PDF_REQUEST = 1001;
     private static final int PICK_ADS_FOLDER_REQUEST = 1002;
+    private static final int PICK_LIBRARY_MEDIA_REQUEST = 1003;
     private static final String ADS_PREFS = "usb_ads";
     private static final String ADS_TREE_URI = "ads_tree_uri";
     private static final String CMS_ADS_DIRECTORY = "cms-ads";
     private Promise mPickerPromise;
+    private Promise mLibraryMediaPromise;
     private Promise mAdsFolderPromise;
     private BroadcastReceiver usbReceiver;
 
@@ -110,6 +113,26 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
         } catch (Exception e) {
             mPickerPromise.reject("PICK_ERROR", e.getMessage());
             mPickerPromise = null;
+        }
+    }
+
+    @ReactMethod
+    public void pickLibraryMedia(Promise promise) {
+        Activity activity = getCurrentActivity();
+        if (activity == null) { promise.reject("NO_ACTIVITY", "TV activity is unavailable"); return; }
+        if (mLibraryMediaPromise != null) { promise.reject("PICKER_BUSY", "Another file picker is already open."); return; }
+        mLibraryMediaPromise = promise;
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            activity.startActivityForResult(intent, PICK_LIBRARY_MEDIA_REQUEST);
+        } catch (Exception error) {
+            mLibraryMediaPromise = null;
+            promise.reject("PICK_ERROR", error.getMessage(), error);
         }
     }
 
@@ -487,6 +510,24 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
             folderPromise.resolve(result);
             return;
         }
+        if (requestCode == PICK_LIBRARY_MEDIA_REQUEST) {
+            Promise promise = mLibraryMediaPromise; mLibraryMediaPromise = null;
+            if (promise == null) return;
+            if (resultCode != Activity.RESULT_OK || data == null) { promise.reject("CANCELLED", "Media selection cancelled"); return; }
+            try {
+                int grantedFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                WritableArray entries = Arguments.createArray();
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    for (int index = 0; index < data.getClipData().getItemCount(); index++) {
+                        Uri uri = data.getClipData().getItemAt(index).getUri();
+                        if (uri != null) addLibraryMediaEntry(activity, uri, grantedFlags, entries);
+                    }
+                } else if (data.getData() != null) addLibraryMediaEntry(activity, data.getData(), grantedFlags, entries);
+                if (entries.size() == 0) promise.reject("UNSUPPORTED_MEDIA", "Choose image or video files.");
+                else promise.resolve(entries);
+            } catch (Exception error) { promise.reject("PICK_ERROR", error.getMessage(), error); }
+            return;
+        }
         if (requestCode == PICK_PDF_REQUEST) {
             if (mPickerPromise == null) {
                 return;
@@ -522,6 +563,32 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
             }
             mPickerPromise = null;
         }
+    }
+
+    private void addLibraryMediaEntry(Activity activity, Uri uri, int grantedFlags, WritableArray output) {
+        persistReadPermission(activity, uri, grantedFlags);
+        String name = queryDisplayName(uri);
+        if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment() == null ? "Media" : uri.getLastPathSegment();
+        String type = adType(name);
+        if (!"image".equals(type) && !"video".equals(type)) {
+            String mime = getReactApplicationContext().getContentResolver().getType(uri);
+            if (mime != null && mime.toLowerCase(Locale.ROOT).startsWith("image/")) type = "image";
+            else if (mime != null && mime.toLowerCase(Locale.ROOT).startsWith("video/")) type = "video";
+        }
+        if (!"image".equals(type) && !"video".equals(type)) return;
+        WritableMap item = Arguments.createMap(); item.putString("uri", uri.toString());
+        item.putString("name", name); item.putString("type", type); output.pushMap(item);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor cursor = getReactApplicationContext().getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) { }
+        return null;
     }
 
     private void persistReadPermission(Activity activity, Uri uri, int grantedFlags) {

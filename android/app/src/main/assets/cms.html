@@ -105,6 +105,20 @@
     .device-view { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; white-space: nowrap; }
     .device-actions { display: flex; align-items: center; gap: 7px; margin-top: 10px; }
     .device-actions button { min-height: 36px; padding: 6px 10px; }
+    .device-actions .preview-device-button { display: grid; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 5px; place-items: center; color: var(--accent2); }
+    .device-actions .preview-device-button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel2)); }
+    .preview-device-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+    .preview-overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: #02060ddd; }
+    .preview-dialog { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; width: min(1100px, 100%); max-height: min(88vh, 820px); padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); }
+    .preview-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .preview-dialog-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .preview-screen { display: grid; min-height: 180px; max-height: calc(88vh - 120px); place-items: center; overflow: hidden; border-radius: 10px; background: #000; }
+    .preview-screen img { display: block; width: 100%; height: 100%; max-height: calc(88vh - 120px); object-fit: contain; }
+    .preview-screen video { display: block; width: 100%; height: 100%; max-height: calc(88vh - 120px); object-fit: contain; background: #000; }
+    .device-actions .live-device-button { display: inline-flex; min-height: 32px; align-items: center; gap: 5px; padding: 4px 8px; color: var(--good); font-size: 10px; letter-spacing: .06em; }
+    .device-actions .live-device-button::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+    .device-actions .live-device-button[aria-pressed="true"] { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, var(--panel2)); }
+    .preview-caption { min-height: 18px; color: var(--muted); font-size: 11px; }
     .device-actions .rename-device { color: var(--accent2); }
     .connect-form { display: flex; gap: 7px; margin-top: 10px; }
     .connect-form input { min-width: 0; }
@@ -241,13 +255,15 @@
       </div>
     </section>
 
-    <section id="screenSharePanel" class="panel" aria-label="PC screen sharing">
-      <div class="panel-heading"><div><h2>PC screen share</h2><p>Mirror the screen you choose to every selected TV.</p></div></div>
+    <section id="screenSharePanel" class="panel" aria-label="Computer or phone screen sharing">
+      <div class="panel-heading"><div><h2>Screen sharing</h2><p>Mirror this computer or Android phone to the selected TVs.</p></div></div>
       <div class="screen-share-actions">
         <button id="startScreenShareButton" class="primary" type="button">Share PC screen</button>
+        <button id="startMobileScreenShareButton" class="primary hidden" type="button">Share phone screen</button>
         <button id="stopScreenShareButton" class="danger" type="button" disabled>Stop sharing</button>
         <span id="screenShareStatus" role="status" aria-live="polite">Choose a connected TV, then start sharing.</span>
       </div>
+      <a id="mobileShareAppLink" class="field-note hidden" href="#">Open NVPDF phone sharing</a>
     </section>
 
     <div id="workspace" class="workspace">
@@ -283,23 +299,21 @@
         </section>
 
         <section class="panel">
-          <div class="panel-heading"><div><h2>PDF library</h2><p>Upload to the selected TVs, then open or control their local playlists.</p></div></div>
+          <div class="panel-heading"><div><h2>PDF &amp; media library</h2><p>PDFs, images and videos share one playlist. Ads playback stays separate.</p></div></div>
           <div class="field-row"><input id="pdfs" type="file" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files"><button id="uploadButton" class="primary" type="button">Upload PDFs</button></div>
+          <div class="field-row"><input id="libraryMediaFiles" type="file" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.mp4,.m4v,.webm,.3gp,.mkv,.avi,.mov,.mpeg,.ts" multiple aria-label="Choose library images and videos"><button id="uploadLibraryMediaButton" class="primary" type="button">Upload images / videos</button></div>
+          <div class="progress-track hidden" id="libraryProgressTrack"><div class="progress-fill" id="libraryProgressFill"></div></div>
+          <div id="libraryProgressText" class="field-note"></div>
           <div class="button-grid" style="margin-top:12px">
-            <button data-command="openPdf">Open PDFs</button><button data-command="previous">Previous page</button>
-            <button data-command="next">Next page</button><button id="rotateButton" data-command="rotate">Rotate 0°</button>
+            <button data-command="openPdf">Open playlist</button><button data-command="previous">Previous item / page</button>
+            <button data-command="next">Next item / page</button><button id="rotateButton" data-command="rotate">Rotate 0°</button>
             <button id="fullscreenButton" data-command="fullscreen">Fullscreen</button><button id="timerButton" data-command="timer">Timer OFF</button>
-            <button class="danger" data-command="clearLibrary">Clear PDF library</button>
+            <button class="danger" data-command="clearLibrary">Clear library</button>
           </div>
-          <div class="field-row"><input id="seconds" type="number" min="1" max="3600" value="5" aria-label="PDF page duration in seconds"><button id="setSecondsButton" type="button">Set page duration</button></div>
-          <p class="field-note">PDF libraries stay on their own TVs. Uploading to multiple selected TVs copies the PDFs to each one.</p>
+          <div class="field-row"><input id="seconds" type="number" min="1" max="3600" value="5" aria-label="Playlist image and PDF page duration in seconds"><button id="setSecondsButton" type="button">Set page duration</button></div>
+          <p class="field-note">Uploads copy to each selected TV's library. Images and PDF pages use the page timer; videos play to their end. USB Ads and Ads uploads remain in their own player.</p>
         </section>
 
-        <section class="panel">
-          <div class="panel-heading"><div><h2>How multi-TV control works</h2><p>Discovery is local to this network.</p></div></div>
-          <p class="muted">Connect each TV once with its own password. This browser remembers connected TVs across app restarts. Select the TVs you want, then use the controls above. Results are reported for each TV.</p>
-          <p class="muted">If a TV is missing, check that its app is open, both TVs are on the same network, and the router allows devices to communicate with each other.</p>
-        </section>
       </div>
 
       <div class="column">
@@ -315,6 +329,13 @@
     </div>
     <div id="message" class="status-strip" role="status" aria-live="polite"></div>
   </main>
+  <div id="previewOverlay" class="preview-overlay hidden" role="dialog" aria-modal="true" aria-label="Live TV preview">
+    <section class="preview-dialog">
+      <div class="preview-dialog-head"><strong id="previewTitle">TV live preview</strong><div class="toolbar"><button id="stopLiveSessionButton" class="danger hidden" type="button">Stop live session</button><button id="closePreviewButton" type="button" aria-label="Hide TV preview">Close preview</button></div></div>
+      <div class="preview-screen"><img id="previewImage" alt="Live image from the selected TV screen"><video id="livePreviewVideo" class="hidden" autoplay playsinline muted aria-label="Live video stream from selected TV"></video></div>
+      <div id="previewCaption" class="preview-caption" role="status" aria-live="polite">Connecting to TV…</div>
+    </section>
+  </div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
@@ -329,6 +350,7 @@
       const LAST_SEEN_KEY = 'nvCmsLastSeen';
       const LAST_ACTION_KEY = 'nvCmsLastAction';
       const KNOWN_DEVICES_KEY = 'nvCmsKnownDevices';
+      const MOBILE_SHARE_KEY = 'nvCmsMobileShare';
       let token = localStorage.getItem(TOKEN_KEY) || '';
       let peerTokens = readObject(PEER_TOKEN_KEY);
       let deviceNames = readObject(DEVICE_NAMES_KEY);
@@ -345,8 +367,11 @@
       let healthTargetSignature = '';
       let healthBusy = false;
       let lastHealthRefreshAt = 0;
+      let healthExpiryTimer = null;
       let activeScreenShare = null;
       let screenShareStarting = false;
+      let devicePreview = null;
+      let liveDevicePreview = null;
       let currentDeviceId = '';
 
       function readObject(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
@@ -525,15 +550,82 @@
         const share = activeScreenShare; if (!share) return;
         activeScreenShare = null; clearInterval(share.timer);
         share.connections.forEach(({ peer }) => { try { peer.close(); } catch (_) {} });
-        share.stream.getTracks().forEach((track) => track.stop());
-        $('startScreenShareButton').disabled = false; $('stopScreenShareButton').disabled = true;
+        if (share.stream) share.stream.getTracks().forEach((track) => track.stop());
+        if (share.mobile) localStorage.removeItem(MOBILE_SHARE_KEY);
+        $('mobileShareAppLink').classList.add('hidden');
+        $('startScreenShareButton').disabled = false; $('startMobileScreenShareButton').disabled = false; $('stopScreenShareButton').disabled = true;
         $('screenShareStatus').textContent = 'Screen sharing stopped.';
         await Promise.allSettled(share.startedTargets.map((device) => request(device, 'screen-share/stop', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ streamId: share.streamId }),
         })));
+        if (share.mobile && share.bootstrapDevice && share.code) {
+          try { await request(share.bootstrapDevice, 'screen-share/mobile-config', {
+            method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: share.code }),
+          }); } catch (_) { }
+        }
+      }
+      async function startMobileScreenShare() {
+        if (activeScreenShare || screenShareStarting) return;
+        const targets = screenShareTargets();
+        if (!targets.length) { $('screenShareStatus').textContent = 'Connect and select at least one TV first.'; return; }
+        screenShareStarting = true; $('startMobileScreenShareButton').disabled = true;
+        const streamId = newScreenShareId();
+        try {
+          $('screenShareStatus').textContent = 'Preparing a secure one-time setup for the selected TVs…';
+          const readyTargets = targets;
+          const peerConfig = readyTargets.map((device) => {
+            let address = device.self ? location.hostname : String(device.address || '');
+            address = address.replace(/^\[|\]$/g, '');
+            if (!address) throw new Error(`No network address is available for ${deviceLabel(device)}.`);
+            return { id: device.id, name: deviceLabel(device), address, port: 8081, token: deviceToken(device), streamId };
+          });
+          const codeBytes = new Uint8Array(16); crypto.getRandomValues(codeBytes);
+          const code = [...codeBytes].map((value) => value.toString(16).padStart(2, '0')).join('');
+          // Keep the one-time token on the TV that served this CMS whenever
+          // possible. The Android sender can then fetch it from the same TV's
+          // HTTP port, even when this browser currently uses its HTTPS CMS.
+          const bootstrap = devices.find((device) => device.self && deviceToken(device)) || readyTargets[0];
+          const bootstrapHost = bootstrap.self ? location.hostname.replace(/^\[|\]$/g, '') : String(bootstrap.address || '').replace(/^\[|\]$/g, '');
+          await request(bootstrap, 'screen-share/mobile-config', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, config: { targets: peerConfig } }),
+          });
+          const share = { mobile: true, stream: null, streamId, code, bootstrapDevice: bootstrap, connections: [], targets: readyTargets, startedTargets: readyTargets, timer: null };
+          activeScreenShare = share;
+          share.expiresAt = Date.now() + 120000;
+          try { localStorage.setItem(MOBILE_SHARE_KEY, JSON.stringify({ streamId, code, bootstrapId: bootstrap.id,
+            ids: readyTargets.map((device) => device.id), expiresAt: share.expiresAt, activated: false })); } catch (_) { }
+          const deepLink = new URL('nvpdf://mobile-screen-share');
+          deepLink.searchParams.set('host', bootstrapHost); deepLink.searchParams.set('port', '8081'); deepLink.searchParams.set('code', code);
+          const appLink = $('mobileShareAppLink'); appLink.href = deepLink.toString(); appLink.classList.remove('hidden');
+          $('startMobileScreenShareButton').disabled = true; $('stopScreenShareButton').disabled = false;
+          $('screenShareStatus').textContent = `Ready for Android permission on ${readyTargets.length} TV${readyTargets.length === 1 ? '' : 's'}. Tap “Open NVPDF phone sharing”, then approve screen capture.`;
+        } catch (error) {
+          $('screenShareStatus').textContent = error.message || 'Could not prepare phone screen sharing.';
+        } finally { screenShareStarting = false; $('startMobileScreenShareButton').disabled = Boolean(activeScreenShare); }
+      }
+      function restoreMobileScreenShare() {
+        if (activeScreenShare) return;
+        let saved; try { saved = JSON.parse(localStorage.getItem(MOBILE_SHARE_KEY) || 'null'); } catch (_) { saved = null; }
+        if (!saved?.streamId || !Array.isArray(saved.ids)) return;
+        const targets = saved.ids.map((id) => devices.find((device) => device.id === id)).filter((device) => device && deviceToken(device));
+        if (!targets.length) return;
+        const share = { mobile: true, stream: null, streamId: saved.streamId, code: saved.code || '', expiresAt: Number(saved.expiresAt) || 0,
+          activated: Boolean(saved.activated),
+          bootstrapDevice: devices.find((device) => device.id === saved.bootstrapId) || null,
+          connections: [], targets, startedTargets: targets, timer: null };
+        activeScreenShare = share;
+        $('startMobileScreenShareButton').disabled = true; $('stopScreenShareButton').disabled = false;
+        $('screenShareStatus').textContent = `Phone screen-share setup restored for ${targets.length} TV${targets.length === 1 ? '' : 's'}. Stop it here or from the phone notification.`;
       }
       $('startScreenShareButton').addEventListener('click', startScreenShare);
+      $('startMobileScreenShareButton').addEventListener('click', startMobileScreenShare);
       $('stopScreenShareButton').addEventListener('click', stopScreenShare);
+      if (/Android/i.test(navigator.userAgent)) {
+        $('startScreenShareButton').classList.add('hidden');
+        $('startMobileScreenShareButton').classList.remove('hidden');
+        $('screenShareStatus').textContent = 'Select TVs, start phone sharing, then approve the Android screen-capture prompt.';
+      }
       function formatAddress(device) { if (device.self) return location.host; const host = String(device.address || ''); return `${host.includes(':') ? `[${host}]` : host}:${device.port}`; }
       function formatCount(value) { return Number.isFinite(value) ? String(value) : '—'; }
 
@@ -571,6 +663,7 @@
       async function logoutCms() {
         const button = $('logoutButton'); button.disabled = true;
         try {
+          await closeCurrentPreview();
           await stopScreenShare();
           try { await localRequest('logout', { method: 'POST' }); } catch (_) { /* Clear this browser's login even if the TV is unreachable. */ }
           token = ''; localStorage.removeItem(TOKEN_KEY);
@@ -634,12 +727,15 @@
             const note = document.createElement('p'); note.className = 'field-note'; note.textContent = 'Update this TV app to connect.'; card.append(note);
           } else if (connected) {
             const actions = document.createElement('div'); actions.className = 'device-actions';
+            actions.append(createPreviewButton(device));
+            actions.append(createLivePreviewButton(device));
             const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'rename-device'; rename.textContent = 'Rename';
             rename.setAttribute('aria-label', `Rename ${deviceLabel(device)}`);
             rename.addEventListener('click', () => renameDevice(device));
             const disconnect = document.createElement('button'); disconnect.type = 'button'; disconnect.textContent = 'Disconnect';
             disconnect.addEventListener('click', async () => {
               disconnect.disabled = true;
+              if (devicePreview?.device.id === device.id || liveDevicePreview?.device.id === device.id) await closeCurrentPreview();
               try { await request(device, 'logout', { method: 'POST' }); } catch (_) { }
               delete peerTokens[device.id]; selectedIds.delete(device.id); savePeerTokens(); saveSelection();
               renderDevices(); updateSummary(); renderStoragePanels(); notify('Disconnected from ' + deviceLabel(device) + '.');
@@ -668,6 +764,7 @@
             });
             card.append(form);
           }
+          if (device.self) card.querySelector('.device-actions').prepend(createLivePreviewButton(device), createPreviewButton(device));
           list.append(card);
         }
         $('selectionCount').textContent = `${connectedSelected} selected · ${connectedDevices().length} connected · ${devices.length} found`;
@@ -689,6 +786,229 @@
         }
         refreshHealthPanels();
       }
+
+      function createPreviewButton(device) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'preview-device-button';
+        button.title = `Show live preview of ${deviceLabel(device)}`;
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', String(devicePreview?.device.id === device.id));
+        button.dataset.previewDeviceId = device.id;
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.2-6.3 9.5-6.3 9.5 6.3 9.5 6.3-3.2 6.3-9.5 6.3S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>';
+        button.addEventListener('click', () => openDevicePreview(device));
+        return button;
+      }
+
+      function createLivePreviewButton(device) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'live-device-button';
+        button.textContent = 'LIVE'; button.title = `Start smooth live preview of ${deviceLabel(device)}`;
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', String(liveDevicePreview?.device.id === device.id));
+        button.dataset.livePreviewDeviceId = device.id;
+        button.addEventListener('click', () => openLiveDevicePreview(device));
+        return button;
+      }
+
+      async function openDevicePreview(device) {
+        if (!deviceConnected(device)) return;
+        if (liveDevicePreview) await closeLiveDevicePreview();
+        if (devicePreview?.device.id === device.id) { await closeDevicePreview(); return; }
+        await closeDevicePreview();
+        const sessionId = newScreenShareId();
+        const state = { device, sessionId, timer: null, objectUrl: '', inFlight: false, failures: 0, stopped: false };
+        devicePreview = state;
+        updatePreviewButtonState();
+        $('previewTitle').textContent = `${deviceLabel(device)} · Live preview`;
+        $('previewCaption').textContent = 'Connecting to TV…';
+        $('previewImage').removeAttribute('src');
+        $('previewImage').classList.remove('hidden');
+        $('previewOverlay').classList.remove('hidden');
+        try {
+          await request(device, 'command', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'previewStart', payload: { sessionId } }) });
+          if (devicePreview !== state) return;
+          $('previewCaption').textContent = 'Live preview · protected video may be hidden by Android.';
+          pollPreviewFrame(state);
+        } catch (error) {
+          if (devicePreview === state) $('previewCaption').textContent = error.message || 'Could not start TV preview.';
+        }
+      }
+
+      async function pollPreviewFrame(state) {
+        if (devicePreview !== state || state.stopped || state.inFlight) return;
+        state.inFlight = true;
+        try {
+          const headers = { 'X-CMS-TOKEN': deviceToken(state.device) };
+          const response = await fetch(apiUrl(state.device, `preview/frame?sessionId=${encodeURIComponent(state.sessionId)}`),
+            { headers, cache: 'no-store', ...(state.device.self ? {} : { targetAddressSpace: 'local' }) });
+          if (response.status === 401) throw new Error('TV login expired. Connect to this TV again.');
+          if (response.status === 410) {
+            await closeDevicePreview(); notify('TV preview ended. Click the eye to start again.', true); return;
+          }
+          if (response.ok) {
+            const blob = await response.blob();
+            if (blob.size > 0 && devicePreview === state) {
+              state.failures = 0;
+              const nextUrl = URL.createObjectURL(blob);
+              const previousUrl = state.objectUrl;
+              state.objectUrl = nextUrl;
+              $('previewImage').src = nextUrl;
+              $('previewCaption').textContent = 'Live preview · protected video may be hidden by Android.';
+              if (previousUrl) URL.revokeObjectURL(previousUrl);
+            }
+          } else if (response.status === 503) {
+            state.failures++;
+            $('previewCaption').textContent = 'Waiting for the TV preview frame…';
+            if (state.failures >= 10) throw new Error('The TV could not capture a preview frame.');
+          } else {
+            throw new Error(`Preview request failed (${response.status}).`);
+          }
+        } catch (error) {
+          if (devicePreview === state) {
+            state.failures++;
+            $('previewCaption').textContent = error.message || 'TV preview connection lost.';
+            if (state.failures >= 5) {
+              await closeDevicePreview();
+              notify('Live preview stopped because the TV could not be reached.', true);
+            }
+          }
+        } finally {
+          state.inFlight = false;
+          if (devicePreview === state && !state.stopped) state.timer = setTimeout(() => pollPreviewFrame(state), 700);
+        }
+      }
+
+      async function closeDevicePreview() {
+        const state = devicePreview;
+        if (!state) return;
+        devicePreview = null; state.stopped = true; clearTimeout(state.timer);
+        updatePreviewButtonState();
+        $('previewOverlay').classList.add('hidden'); $('previewImage').removeAttribute('src');
+        if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
+        $('livePreviewVideo').classList.add('hidden');
+        try { await request(state.device, 'command', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'previewStop', payload: { sessionId: state.sessionId } }) }); } catch (_) { }
+      }
+
+      async function openLiveDevicePreview(device) {
+        if (!deviceConnected(device)) return;
+        if (liveDevicePreview?.device.id === device.id) {
+          if (liveDevicePreview.visible) hideLivePreview(); else showLivePreview(liveDevicePreview);
+          return;
+        }
+        await closeCurrentPreview();
+        const state = { device, sessionId: newScreenShareId(), peer: null, heartbeat: null, answerPoll: null, answerFailures: 0, visible: true, stopped: false };
+        liveDevicePreview = state; updatePreviewButtonState();
+        $('previewTitle').textContent = `${deviceLabel(device)} · WebRTC live`;
+        $('previewCaption').textContent = 'Waiting for TV screen-capture approval…';
+        $('previewImage').classList.add('hidden'); $('previewImage').removeAttribute('src');
+        $('livePreviewVideo').classList.remove('hidden'); $('livePreviewVideo').srcObject = null;
+        $('stopLiveSessionButton').classList.remove('hidden'); $('closePreviewButton').textContent = 'Hide preview';
+        $('previewOverlay').classList.remove('hidden');
+        try {
+          await request(device, 'command', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'livePreviewStart', payload: { sessionId: state.sessionId } }) });
+          if (liveDevicePreview !== state) return;
+          const peer = new RTCPeerConnection({ iceServers: [] }); state.peer = peer;
+          peer.addTransceiver('video', { direction: 'recvonly' });
+          peer.ontrack = (event) => {
+            if (liveDevicePreview !== state) return;
+            $('livePreviewVideo').srcObject = event.streams[0] || new MediaStream([event.track]);
+            $('livePreviewVideo').play().catch(() => {});
+            $('previewCaption').textContent = 'Live WebRTC video · protected content may be hidden by Android.';
+          };
+          peer.onconnectionstatechange = () => {
+            if (liveDevicePreview === state && ['failed', 'disconnected'].includes(peer.connectionState)) {
+              $('previewCaption').textContent = 'TV video connection lost. Restart Live preview to reconnect.';
+            }
+          };
+          const offer = await peer.createOffer(); await peer.setLocalDescription(offer); await waitForIceGathering(peer);
+          await request(device, 'live-preview/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: state.sessionId, sdp: peer.localDescription.sdp }) });
+          state.heartbeat = setInterval(() => {
+            request(device, 'live-preview/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sessionId: state.sessionId }) }).catch(() => {});
+          }, 4000);
+          $('previewCaption').textContent = 'TV approved capture. Connecting live video…';
+          pollLivePreviewAnswer(state);
+        } catch (error) {
+          if (liveDevicePreview === state) {
+            $('previewCaption').textContent = error.message || 'Could not start WebRTC live preview.';
+            setTimeout(() => { if (liveDevicePreview === state) closeLiveDevicePreview(); }, 5000);
+          }
+        }
+      }
+
+      async function pollLivePreviewAnswer(state) {
+        if (liveDevicePreview !== state || state.stopped) return;
+        try {
+          const answer = await request(state.device, `live-preview/answer?sessionId=${encodeURIComponent(state.sessionId)}`);
+          state.answerFailures = 0;
+          if (answer.ready && answer.sdp && state.peer?.signalingState === 'have-local-offer') {
+            await state.peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+            $('previewCaption').textContent = 'WebRTC connected. Waiting for the first TV video frame…';
+            return;
+          }
+        } catch (error) {
+          if (liveDevicePreview === state) {
+            state.answerFailures++;
+            $('previewCaption').textContent = error.message || 'Waiting for TV live preview…';
+            if (state.answerFailures >= 5) { await closeLiveDevicePreview(); notify('Live preview ended before the TV connected.', true); return; }
+          }
+        }
+        if (liveDevicePreview === state && !state.stopped) state.answerPoll = setTimeout(() => pollLivePreviewAnswer(state), 250);
+      }
+
+      async function closeLiveDevicePreview() {
+        const state = liveDevicePreview; if (!state) return;
+        liveDevicePreview = null; state.stopped = true; clearTimeout(state.answerPoll); clearInterval(state.heartbeat);
+        try { state.peer?.close(); } catch (_) { }
+        $('livePreviewVideo').srcObject = null; $('livePreviewVideo').classList.add('hidden'); $('previewOverlay').classList.add('hidden');
+        $('stopLiveSessionButton').classList.add('hidden'); $('closePreviewButton').textContent = 'Close preview';
+        updatePreviewButtonState();
+        try { await request(state.device, 'command', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'livePreviewStop', payload: { sessionId: state.sessionId } }) }); } catch (_) { }
+      }
+
+      function showLivePreview(state) {
+        if (liveDevicePreview !== state) return;
+        state.visible = true;
+        $('previewOverlay').classList.remove('hidden'); $('livePreviewVideo').classList.remove('hidden');
+        $('closePreviewButton').textContent = 'Hide preview'; $('stopLiveSessionButton').classList.remove('hidden');
+        $('previewCaption').textContent = 'Live capture session is active. Close this window to hide it, or stop the session to end screen capture.';
+        request(state.device, 'live-preview/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: state.sessionId, paused: false }) }).catch(() => {});
+        $('livePreviewVideo').play().catch(() => {});
+      }
+
+      function hideLivePreview() {
+        const state = liveDevicePreview; if (!state) return;
+        state.visible = false;
+        $('previewOverlay').classList.add('hidden'); $('livePreviewVideo').classList.add('hidden');
+        request(state.device, 'live-preview/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: state.sessionId, paused: true }) }).catch(() => {});
+      }
+
+      $('stopLiveSessionButton').addEventListener('click', closeLiveDevicePreview);
+
+      async function closeCurrentPreview() {
+        if (devicePreview) await closeDevicePreview();
+        if (liveDevicePreview) await closeLiveDevicePreview();
+      }
+
+      function updatePreviewButtonState() {
+        document.querySelectorAll('.preview-device-button').forEach((button) => {
+          button.setAttribute('aria-pressed', String(button.dataset.previewDeviceId === devicePreview?.device.id));
+        });
+        document.querySelectorAll('.live-device-button').forEach((button) => {
+          button.setAttribute('aria-pressed', String(button.dataset.livePreviewDeviceId === liveDevicePreview?.device.id));
+        });
+      }
+
+      $('closePreviewButton').addEventListener('click', () => liveDevicePreview ? hideLivePreview() : closeDevicePreview());
+      $('previewOverlay').addEventListener('click', (event) => { if (event.target === $('previewOverlay')) liveDevicePreview ? hideLivePreview() : closeDevicePreview(); });
+      window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && (devicePreview || liveDevicePreview)) liveDevicePreview ? hideLivePreview() : closeDevicePreview(); });
 
       function updateSummary() {
         const targets = selectedDevices();
@@ -735,6 +1055,25 @@
         const targets = connectedDevices();
         const results = await Promise.allSettled(targets.map(async (device) => [device.id, await request(device, 'status')]));
         for (const result of results) if (result.status === 'fulfilled') statuses[result.value[0]] = result.value[1];
+        const share = activeScreenShare;
+        if (share?.mobile) {
+          const freshStatuses = new Map(results.filter((result) => result.status === 'fulfilled').map((result) => result.value));
+          const currentShare = share.targets.filter((device) => freshStatuses.get(device.id)?.screenShare?.active
+            && freshStatuses.get(device.id)?.screenShare?.sessionId === share.streamId);
+          if (currentShare.length) {
+            share.activated = true;
+            try { localStorage.setItem(MOBILE_SHARE_KEY, JSON.stringify({ streamId: share.streamId, code: share.code,
+              bootstrapId: share.bootstrapDevice?.id || '', ids: share.targets.map((device) => device.id),
+              expiresAt: share.expiresAt, activated: true })); } catch (_) { }
+            $('screenShareStatus').textContent = `Phone screen sharing live on ${currentShare.length} TV${currentShare.length === 1 ? '' : 's'}. Stop sharing here or from the phone notification.`;
+          } else if (share.activated && share.targets.every((device) => freshStatuses.has(device.id))) {
+            activeScreenShare = null; clearInterval(share.timer); localStorage.removeItem(MOBILE_SHARE_KEY);
+            $('mobileShareAppLink').classList.add('hidden'); $('startMobileScreenShareButton').disabled = false;
+            $('stopScreenShareButton').disabled = true; $('screenShareStatus').textContent = 'Phone screen sharing ended.';
+          } else if (!share.activated && share.expiresAt && Date.now() >= share.expiresAt) {
+            stopScreenShare();
+          }
+        }
         renderDevices(); updateSummary();
         const localStatus = statuses[currentDeviceId];
         if (localStatus) {
@@ -866,6 +1205,50 @@
           await xhrUpload(device, 'ads-upload-chunk', form, (loaded) => progress(start + loaded));
         }
       }
+      async function uploadLibraryMediaFile(device, file, progress) {
+        const chunkSize = 2 * 1024 * 1024;
+        if (file.size <= 12 * 1024 * 1024) {
+          const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
+          return xhrUpload(device, 'media-upload', form, progress);
+        }
+        const id = uploadId(); const totalChunks = Math.ceil(file.size / chunkSize);
+        for (let index = 0; index < totalChunks; index++) {
+          const start = index * chunkSize; const end = Math.min(file.size, start + chunkSize);
+          const form = new FormData();
+          form.append('uploadId', id); form.append('chunkIndex', index); form.append('totalChunks', totalChunks);
+          form.append('filename', file.name); form.append('fileSize', file.size);
+          form.append('file', file.slice(start, end), `${file.name}.part${index}`);
+          await xhrUpload(device, 'media-upload-chunk', form, (loaded) => progress(start + loaded));
+        }
+      }
+      $('uploadLibraryMediaButton').addEventListener('click', async () => {
+        if (busy) return;
+        const files = [...$('libraryMediaFiles').files];
+        if (!files.length) return notify('Choose one or more image or video files.', true);
+        let targets; try { targets = requireTargets(); } catch (error) { return notify(error.message, true); }
+        const total = files.reduce((sum, file) => sum + file.size, 0) * targets.length;
+        let completed = 0; const results = []; busy = true; $('uploadLibraryMediaButton').disabled = true;
+        $('libraryProgressTrack').classList.remove('hidden'); $('libraryProgressFill').style.width = '0%';
+        try {
+          for (const device of targets) {
+            let deviceCompleted = 0; let failed = false;
+            for (const file of files) {
+              try {
+                const base = deviceCompleted;
+                await uploadLibraryMediaFile(device, file, (current) => {
+                  $('libraryProgressFill').style.width = `${Math.round(((completed + base + Math.min(file.size, current)) / Math.max(total, 1)) * 100)}%`;
+                  $('libraryProgressText').textContent = `Uploading ${file.name} to ${deviceLabel(device)}`;
+                });
+                deviceCompleted += file.size;
+              } catch (error) { results.push({ id: device.id, name: deviceLabel(device), ok: false, error: error.message }); failed = true; break; }
+            }
+            if (!failed) results.push({ id: device.id, name: deviceLabel(device), ok: true });
+            completed += deviceCompleted;
+          }
+          $('libraryMediaFiles').value = ''; $('libraryProgressFill').style.width = '100%';
+          $('libraryProgressText').textContent = 'Library upload finished.'; reportResults('Library media upload', results); await refreshStatuses();
+        } finally { busy = false; $('uploadLibraryMediaButton').disabled = false; }
+      });
       $('uploadAdsButton').addEventListener('click', async () => {
         if (busy) return;
         const files = [...$('adsFiles').files]; if (!files.length) return notify('Choose PDF, image, or video Ads files.', true);
@@ -897,9 +1280,9 @@
 
       document.querySelectorAll('[data-command]').forEach((button) => button.addEventListener('click', () => {
         const type = button.dataset.command;
-        if (type === 'clearLibrary' && !confirm('Clear the PDF library on every selected TV?')) return;
+        if (type === 'clearLibrary' && !confirm('Clear the library playlist and its app-imported files on every selected TV? Original USB/provider media will not be deleted.')) return;
         if (type === 'clearAds' && !confirm('Clear CMS-uploaded Ads on every selected TV?')) return;
-        const labels = { openPdf: 'Open PDFs', previous: 'Previous page', next: 'Next page', rotate: 'Rotate PDF', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear PDF library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads', webClose: 'Close web playback' };
+        const labels = { openPdf: 'Open library', previous: 'Previous item / page', next: 'Next item / page', rotate: 'Rotate library item', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads', webClose: 'Close web playback' };
         runCommand(type, {}, labels[type] || type);
       }));
       $('playWebButton').addEventListener('click', () => playWebContent('web'));
@@ -1031,7 +1414,11 @@
         const seen = Number(lastSeenTimes[device.id]);
         card.querySelector('[data-health-metric="lastSeen"]').textContent = seen ? new Date(seen).toLocaleString() : 'Not seen yet';
         const errors = card.querySelector('[data-health-errors]'); errors.replaceChildren();
-        const recent = Array.isArray(data?.playbackErrors) ? data.playbackErrors.slice(-5).reverse() : [];
+        const fresh = Array.isArray(data?.playbackErrors)
+          ? data.playbackErrors.filter((entry) => Number(entry.at) > Date.now() - 15000)
+          : [];
+        card.dataset.healthExpiresAt = fresh.length ? String(Math.min(...fresh.map((entry) => Number(entry.at) + 15000))) : '';
+        const recent = fresh.slice(-5).reverse();
         if (!recent.length) { const empty = document.createElement('div'); empty.className = 'field-note'; empty.textContent = failed ? 'Could not load TV error history.' : 'No recent playback errors.'; errors.append(empty); return; }
         for (const entry of recent) {
           const item = document.createElement('div'); item.className = 'health-error';
@@ -1050,6 +1437,7 @@
           healthTargetSignature = signature;
           container.replaceChildren();
           if (!targets.length) {
+            clearTimeout(healthExpiryTimer); healthExpiryTimer = null;
             const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Select a connected TV to view its health.'; container.append(empty); return;
           }
           for (const device of targets) container.append(makeHealthCard(device));
@@ -1068,6 +1456,12 @@
           }));
         } finally {
           healthBusy = false;
+          clearTimeout(healthExpiryTimer); healthExpiryTimer = null;
+          const expiries = [...container.querySelectorAll('.health-device-card')]
+            .map((card) => Number(card.dataset.healthExpiresAt) || 0).filter((value) => value > 0);
+          if (expiries.length) {
+            healthExpiryTimer = setTimeout(() => refreshHealthPanels(true), Math.max(25, Math.min(...expiries) - Date.now() + 25));
+          }
           if (signature !== healthTargetSignature) refreshHealthPanels(true);
         }
       }
@@ -1098,7 +1492,7 @@
       }
       async function initialize() {
         $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
-        await refreshAll(); await renderStoragePanels(); await refreshHealthPanels(true);
+        await refreshAll(); await renderStoragePanels(); await refreshHealthPanels(true); restoreMobileScreenShare();
         setInterval(refreshAll, 3000);
         setInterval(() => refreshHealthPanels(true), 15000);
       }
