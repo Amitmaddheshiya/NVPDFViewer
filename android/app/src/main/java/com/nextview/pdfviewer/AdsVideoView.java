@@ -11,6 +11,8 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 
 import com.facebook.react.bridge.ReactContext;
+import com.facebook.react.bridge.Arguments;
+import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.uimanager.events.RCTEventEmitter;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
@@ -63,7 +65,7 @@ public class AdsVideoView extends FrameLayout {
 
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                emit("onAdError");
+                emit("onAdError", error.getErrorCodeName() + ": " + error.getMessage());
             }
         });
     }
@@ -157,6 +159,15 @@ public class AdsVideoView extends FrameLayout {
     }
 
     private void emit(String event) {
-        ((ReactContext) getContext()).getJSModule(RCTEventEmitter.class).receiveEvent(getId(), event, null);
+        emit(event, null);
+    }
+
+    private void emit(String event, String message) {
+        WritableMap payload = null;
+        if (message != null) {
+            payload = Arguments.createMap();
+            payload.putString("message", message);
+        }
+        ((ReactContext) getContext()).getJSModule(RCTEventEmitter.class).receiveEvent(getId(), event, payload);
     }
 }

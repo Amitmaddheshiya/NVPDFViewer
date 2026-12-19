@@ -22,6 +22,7 @@ import com.facebook.react.bridge.ReadableArray;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -65,6 +66,9 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String TIMER_SECONDS_KEY = "timer_seconds";
     private static final String VIEWER_ROTATION_KEY = "viewer_rotation";
     private static final String ADS_ROTATION_KEY = "ads_rotation";
+    private static final String WEB_PLAYBACK_KEY = "web_playback";
+    private static final String PLAYBACK_ERRORS_KEY = "playback_error_log";
+    private static final String LAST_PLAYBACK_INTENT_KEY = "last_playback_intent";
     private final ReactApplicationContext reactContext;
     // Commands stay in this outbox until JavaScript explicitly acknowledges
     // them. The old poll-and-remove queue could lose a button press if the
@@ -350,6 +354,89 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
                 .putInt(VIEWER_ROTATION_KEY, ((rotation % 360) + 360) % 360)
                 .putInt(ADS_ROTATION_KEY, ((adsRotation % 360) + 360) % 360)
                 .apply();
+    }
+
+    @ReactMethod
+    public void saveWebPlayback(String kind, String url, String videoId, int rotation) {
+        if (!("web".equals(kind) || "youtube".equals(kind)) || url == null || url.trim().isEmpty()) return;
+        try {
+            JSONObject playback = new JSONObject();
+            playback.put("kind", kind);
+            playback.put("url", url.trim());
+            playback.put("videoId", videoId == null ? "" : videoId.trim());
+            playback.put("rotation", ((rotation % 360) + 360) % 360);
+            reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString(WEB_PLAYBACK_KEY, playback.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    @ReactMethod
+    public void getSavedWebPlayback(Promise promise) {
+        try {
+            String raw = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(WEB_PLAYBACK_KEY, null);
+            if (raw == null) { promise.resolve(null); return; }
+            JSONObject playback = new JSONObject(raw);
+            String kind = playback.optString("kind", "");
+            String url = playback.optString("url", "");
+            if (!("web".equals(kind) || "youtube".equals(kind)) || url.isEmpty()) {
+                promise.resolve(null);
+                return;
+            }
+            WritableMap result = Arguments.createMap();
+            result.putString("kind", kind);
+            result.putString("url", url);
+            result.putString("videoId", playback.optString("videoId", ""));
+            result.putInt("rotation", playback.optInt("rotation", 0));
+            promise.resolve(result);
+        } catch (Exception error) {
+            reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .remove(WEB_PLAYBACK_KEY).apply();
+            promise.resolve(null);
+        }
+    }
+
+    @ReactMethod
+    public void clearSavedWebPlayback() {
+        reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .remove(WEB_PLAYBACK_KEY).apply();
+    }
+
+    @ReactMethod
+    public void saveLastPlaybackIntent(String rawIntent) {
+        if (rawIntent == null || rawIntent.length() > 4096) return;
+        try {
+            JSONObject intent = new JSONObject(rawIntent);
+            String type = intent.optString("type", "");
+            if (!("web".equals(type) || "pdf".equals(type) || "ads".equals(type) || "home".equals(type))) return;
+            reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString(LAST_PLAYBACK_INTENT_KEY, intent.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    @ReactMethod
+    public void getLastPlaybackIntent(Promise promise) {
+        promise.resolve(reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(LAST_PLAYBACK_INTENT_KEY, null));
+    }
+
+    @ReactMethod
+    public void recordPlaybackError(String source, String message) {
+        if (message == null || message.trim().isEmpty()) return;
+        try {
+            android.content.SharedPreferences prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            JSONArray errors = new JSONArray(prefs.getString(PLAYBACK_ERRORS_KEY, "[]"));
+            JSONArray updated = new JSONArray();
+            int start = Math.max(0, errors.length() - 24);
+            for (int index = start; index < errors.length(); index++) updated.put(errors.get(index));
+            JSONObject entry = new JSONObject();
+            entry.put("at", System.currentTimeMillis());
+            entry.put("source", source == null || source.trim().isEmpty() ? "Playback" : source.trim());
+            String safeMessage = message.trim();
+            entry.put("message", safeMessage.length() > 300 ? safeMessage.substring(0, 300) : safeMessage);
+            updated.put(entry);
+            prefs.edit().putString(PLAYBACK_ERRORS_KEY, updated.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     @ReactMethod

@@ -36,10 +36,17 @@
     .login-card { width: min(100%, 390px); padding: 26px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
     .login-card h1 { margin: 0 0 4px; font-size: 26px; }
     .login-card p, .muted { color: var(--muted); }
-    .secure-setup { margin-top: 16px; padding: 13px; border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--warn) 7%, var(--panel)); font-size: 12px; }
-    .secure-setup strong { display: block; margin-bottom: 5px; color: var(--text); font-size: 13px; }
-    .secure-setup a { display: inline-block; margin: 6px 8px 0 0; color: var(--accent2); font-weight: 700; overflow-wrap: anywhere; }
-    .secure-setup p { margin: 4px 0; font-size: 12px; }
+    .secure-setup { margin-top: 16px; padding: 15px; border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line)); border-radius: 13px; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); font-size: 12px; }
+    .secure-setup-title { margin: 0 0 11px; color: var(--text); font-size: 14px; font-weight: 750; }
+    .secure-setup-steps { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; counter-reset: secure-step; }
+    .secure-setup-steps li { position: relative; min-width: 0; padding-left: 29px; counter-increment: secure-step; }
+    .secure-setup-steps li::before { position: absolute; top: 0; left: 0; display: grid; width: 20px; height: 20px; place-items: center; border-radius: 50%; color: #06231f; background: var(--accent); font-size: 11px; font-weight: 800; content: counter(secure-step); }
+    .secure-setup-steps strong { display: block; margin-bottom: 2px; color: var(--text); font-size: 12px; }
+    .secure-setup-steps p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .secure-setup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+    .secure-setup-actions a { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; padding: 7px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); background: var(--panel2); font-size: 12px; font-weight: 700; text-align: center; text-decoration: none; }
+    .secure-setup-actions a.primary { color: #06231f; border-color: var(--accent); background: var(--accent); }
+    .secure-setup-note { margin: 10px 0 0; color: var(--muted); font-size: 10px; }
     .login-card img { display: block; width: 150px; height: 150px; margin: 18px auto 8px; border-radius: 10px; background: #fff; }
     .address { margin: 0 0 16px; text-align: center; overflow-wrap: anywhere; color: var(--accent2); font-weight: 650; }
     .login-card button { width: 100%; margin-top: 10px; }
@@ -78,6 +85,8 @@
     .screen-share-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .screen-share-actions button { min-height: 36px; padding: 6px 11px; font-size: 12px; }
     #screenShareStatus { min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .web-playback-label { display: block; margin-top: 12px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    .web-playback-close { margin-top: 12px; }
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .toolbar button { min-height: 38px; padding: 7px 11px; }
     .device-grid { display: grid; grid-template-columns: 1fr; align-content: start; gap: 8px; max-height: 72vh; padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; }
@@ -96,6 +105,7 @@
     .device-view { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; white-space: nowrap; }
     .device-actions { display: flex; align-items: center; gap: 7px; margin-top: 10px; }
     .device-actions button { min-height: 36px; padding: 6px 10px; }
+    .device-actions .rename-device { color: var(--accent2); }
     .connect-form { display: flex; gap: 7px; margin-top: 10px; }
     .connect-form input { min-width: 0; }
     .selection-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
@@ -121,6 +131,16 @@
     .storage-device-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .storage-device-toolbar button { min-height: 36px; padding: 6px 9px; font-size: 12px; }
     .storage-device-toolbar input[type="file"] { flex: 1 1 160px; min-width: 130px; min-height: 36px; padding: 4px; font-size: 12px; }
+    .health-device-list { display: grid; gap: 10px; max-height: 520px; overflow-y: auto; overscroll-behavior: contain; }
+    .health-device-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+    .health-device-title { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 750; }
+    .health-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+    .health-metric { min-width: 0; padding: 7px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+    .health-metric span { display: block; color: var(--muted); font-size: 10px; }
+    .health-metric strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
+    .health-errors { display: grid; gap: 5px; margin-top: 9px; }
+    .health-error { padding: 7px 8px; border-left: 2px solid var(--bad); border-radius: 5px; background: color-mix(in srgb, var(--bad) 7%, var(--panel2)); overflow-wrap: anywhere; font-size: 11px; }
+    .health-error time { display: block; color: var(--muted); font-size: 10px; }
     .storage-list { display: grid; gap: 7px; max-height: 355px; margin-top: 12px; padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; }
     .storage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
     .storage-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -170,11 +190,26 @@
       </form>
       <div id="loginMessage" class="status-strip" role="status"></div>
       <div id="secureSetup" class="secure-setup">
-        <strong>PC screen sharing setup</strong>
-        <p>For browser screen capture, this CMS must open securely. Download this TV's certificate, install it under your PC user's Trusted Root Certification Authorities, then open the secure address below.</p>
-        <a id="downloadCmsCertificate" href="/api/cms-ca.crt">Download TV certificate</a>
-        <a id="secureCmsLink" href="#">Open secure CMS</a>
-        <p>Allow the browser's screen-share and local-network prompts when asked. This certificate is specific to this TV.</p>
+        <div class="secure-setup-title">One-time secure setup for PC screen sharing</div>
+        <ol class="secure-setup-steps">
+          <li>
+            <strong>Download this TV's certificate</strong>
+            <p>Click Download, then open the downloaded certificate file.</p>
+          </li>
+          <li>
+            <strong>Install it on this Windows PC</strong>
+            <p>Choose Current User, then place it in Trusted Root Certification Authorities and finish the wizard.</p>
+          </li>
+          <li>
+            <strong>Restart Chrome and sign in again</strong>
+            <p>Close all Chrome windows first. Then return here and open the secure CMS link.</p>
+          </li>
+        </ol>
+        <div class="secure-setup-actions">
+          <a id="downloadCmsCertificate" href="/api/cms-ca.crt">Download certificate</a>
+          <a id="secureCmsLink" class="primary" href="#">Open secure CMS</a>
+        </div>
+        <p class="secure-setup-note">Use the secure link only after installing this TV's certificate. If Chrome still shows a privacy warning, stop and check the certificate setup; do not proceed past the warning.</p>
       </div>
     </div>
   </section>
@@ -217,15 +252,6 @@
 
     <div id="workspace" class="workspace">
       <div class="column">
-
-
-        <section class="panel">
-          <div class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div></div>
-          <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
-        </section>
-      </div>
-
-      <div class="column">
         <section class="panel">
           <div class="panel-heading"><div><h2>Ads playback</h2><p>USB Ads are preferred when present. CMS uploads copy to every selected TV.</p></div><span id="adsStatus" class="badge offline">Stopped</span></div>
           <div class="button-grid">
@@ -239,6 +265,21 @@
           <div class="field-row"><input id="adsFiles" type="file" accept="application/pdf,image/*,video/*,.mkv,.avi,.ts" multiple aria-label="Choose Ads files"><button id="uploadAdsButton" class="primary" type="button">Upload Ads</button></div>
           <div class="progress-track hidden" id="adsProgressTrack"><div class="progress-fill" id="adsProgressFill"></div></div>
           <div id="adsProgressText" class="field-note"></div>
+        </section>
+
+        <section class="panel" aria-label="Web and YouTube playback">
+          <div class="panel-heading"><div><h2>Web / YouTube</h2><p>Open a website or YouTube video full-screen on the selected TVs.</p></div></div>
+          <label class="web-playback-label" for="webPlaybackUrl">Website link</label>
+          <div class="field-row">
+            <input id="webPlaybackUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-label="Website link to play on selected TVs">
+            <button id="playWebButton" class="primary" type="button">Play website</button>
+          </div>
+          <label class="web-playback-label" for="youtubePlaybackUrl">YouTube video link</label>
+          <div class="field-row">
+            <input id="youtubePlaybackUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://youtu.be/video-id" aria-label="YouTube video link to play on selected TVs">
+            <button id="playYoutubeButton" class="primary" type="button">Play YouTube</button>
+          </div>
+          <div class="toolbar web-playback-close"><button data-command="webClose" class="danger" type="button">Close web playback</button><span class="field-note">TV Back also closes playback. Website and video must be reachable from each selected TV.</span></div>
         </section>
 
         <section class="panel">
@@ -260,6 +301,17 @@
           <p class="muted">If a TV is missing, check that its app is open, both TVs are on the same network, and the router allows devices to communicate with each other.</p>
         </section>
       </div>
+
+      <div class="column">
+        <section class="panel">
+          <div class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div></div>
+          <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
+        </section>
+        <section class="panel" aria-label="TV health and playback errors">
+          <div class="panel-heading"><div><h2>TV health &amp; playback errors</h2><p>Live details for the selected TVs.</p></div></div>
+          <div id="healthDevices" class="health-device-list"><div class="empty">Select a connected TV to view its health.</div></div>
+        </section>
+      </div>
     </div>
     <div id="message" class="status-strip" role="status" aria-live="polite"></div>
   </main>
@@ -273,8 +325,15 @@
       const TOKEN_KEY = 'nvCmsToken';
       const PEER_TOKEN_KEY = 'nvCmsPeerTokens';
       const SELECTED_KEY = 'nvCmsSelectedDevices';
+      const DEVICE_NAMES_KEY = 'nvCmsDeviceNames';
+      const LAST_SEEN_KEY = 'nvCmsLastSeen';
+      const LAST_ACTION_KEY = 'nvCmsLastAction';
+      const KNOWN_DEVICES_KEY = 'nvCmsKnownDevices';
       let token = localStorage.getItem(TOKEN_KEY) || '';
       let peerTokens = readObject(PEER_TOKEN_KEY);
+      let deviceNames = readObject(DEVICE_NAMES_KEY);
+      let lastSeenTimes = readObject(LAST_SEEN_KEY);
+      let knownDevices = readObject(KNOWN_DEVICES_KEY);
       let devices = [];
       let selectedIds = new Set(readArray(SELECTED_KEY));
       let statuses = {};
@@ -283,6 +342,9 @@
       let toastTimer = null;
       const storagePaths = Object.create(null);
       let storageTargetSignature = '';
+      let healthTargetSignature = '';
+      let healthBusy = false;
+      let lastHealthRefreshAt = 0;
       let activeScreenShare = null;
       let screenShareStarting = false;
       let currentDeviceId = '';
@@ -291,6 +353,21 @@
       function readArray(key) { try { return JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { return []; } }
       function savePeerTokens() { localStorage.setItem(PEER_TOKEN_KEY, JSON.stringify(peerTokens)); }
       function saveSelection() { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selectedIds])); }
+      function saveDeviceNames() { localStorage.setItem(DEVICE_NAMES_KEY, JSON.stringify(deviceNames)); }
+      function deviceLabel(device) { return deviceNames[device.id] || device.name || 'NV TV'; }
+      function renameDevice(device) {
+        const currentName = deviceLabel(device);
+        const enteredName = window.prompt(`Choose a name for ${device.name || 'this TV'}:`, currentName);
+        if (enteredName === null) return;
+        const nextName = enteredName.trim().slice(0, 40);
+        if (!nextName) { notify('Enter a name for this TV.', true); return; }
+        if (nextName === (device.name || 'NV TV')) delete deviceNames[device.id];
+        else deviceNames[device.id] = nextName;
+        saveDeviceNames();
+        renderDevices(); updateSummary(); renderStoragePanels();
+        notify(`TV name saved as ${nextName}.`);
+      }
+      $('summaryAction').textContent = localStorage.getItem(LAST_ACTION_KEY) || 'None';
       function say(message, bad = false, target = 'message') {
         const node = $(target); node.textContent = message; node.classList.toggle('bad', bad); node.classList.toggle('good', !bad && !!message);
       }
@@ -324,6 +401,8 @@
           }
         }
         if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+        lastSeenTimes[device.id] = Date.now();
+        try { localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(lastSeenTimes)); } catch (_) { }
         return data;
       }
       async function localRequest(path, options = {}) { return request({ self: true }, path, options); }
@@ -400,7 +479,7 @@
               if (result.ready && result.version === 1 && result.sdp) { answer = result.sdp; break; }
               await pause(200);
             }
-            if (!answer) throw new Error(`${device.name || 'TV'} did not answer the live video connection.`);
+            if (!answer) throw new Error(`${deviceLabel(device)} did not answer the live video connection.`);
             await peer.setRemoteDescription({ type: 'answer', sdp: answer });
             return { device, peer };
           }));
@@ -425,7 +504,7 @@
           for (const { device, peer } of liveConnections) {
             peer.addEventListener('connectionstatechange', () => {
               if (activeScreenShare && peer.connectionState === 'failed') {
-                $('screenShareStatus').textContent = `${device.name || 'TV'} video connection failed. Check Wi-Fi and try again.`;
+                $('screenShareStatus').textContent = `${deviceLabel(device)} video connection failed. Check Wi-Fi and try again.`;
               }
             });
           }
@@ -512,7 +591,8 @@
         } : null;
         if (!devices.length) {
           list.innerHTML = '<div class="empty">No TVs found yet. Check the network, then refresh.</div>';
-          $('selectionCount').textContent = 'No devices discovered'; $('summarySelected').textContent = '0'; return;
+          $('selectionCount').textContent = 'No devices discovered'; $('summarySelected').textContent = '0';
+          refreshHealthPanels(); return;
         }
         list.replaceChildren();
         let connectedSelected = 0;
@@ -525,14 +605,14 @@
           const top = document.createElement('div'); top.className = 'device-top';
           const checkWrap = document.createElement('label'); checkWrap.className = 'device-check'; checkWrap.title = connected ? 'Select this TV' : 'Connect to this TV before selecting';
           const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selected; check.disabled = !connected;
-          check.setAttribute('aria-label', `Select ${device.name}`);
+          check.setAttribute('aria-label', `Select ${deviceLabel(device)}`);
           check.addEventListener('change', () => {
             if (check.checked) selectedIds.add(device.id); else selectedIds.delete(device.id);
             saveSelection(); renderDevices(); updateSummary(); renderStoragePanels();
           });
           checkWrap.append(check);
           const main = document.createElement('div'); main.className = 'device-main';
-          const name = document.createElement('span'); name.className = 'device-name'; name.textContent = device.name || 'NV TV';
+          const name = document.createElement('span'); name.className = 'device-name'; name.textContent = deviceLabel(device);
           const address = document.createElement('span'); address.className = 'device-address'; address.textContent = formatAddress(device);
           main.append(name, address);
           const badge = document.createElement('span'); badge.className = `badge ${connected ? 'online' : 'offline'}`;
@@ -554,17 +634,22 @@
             const note = document.createElement('p'); note.className = 'field-note'; note.textContent = 'Update this TV app to connect.'; card.append(note);
           } else if (connected) {
             const actions = document.createElement('div'); actions.className = 'device-actions';
+            const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'rename-device'; rename.textContent = 'Rename';
+            rename.setAttribute('aria-label', `Rename ${deviceLabel(device)}`);
+            rename.addEventListener('click', () => renameDevice(device));
             const disconnect = document.createElement('button'); disconnect.type = 'button'; disconnect.textContent = 'Disconnect';
             disconnect.addEventListener('click', async () => {
               disconnect.disabled = true;
               try { await request(device, 'logout', { method: 'POST' }); } catch (_) { }
               delete peerTokens[device.id]; selectedIds.delete(device.id); savePeerTokens(); saveSelection();
-              renderDevices(); updateSummary(); renderStoragePanels(); notify('Disconnected from ' + device.name + '.');
+              renderDevices(); updateSummary(); renderStoragePanels(); notify('Disconnected from ' + deviceLabel(device) + '.');
             });
-            actions.append(disconnect); card.append(actions);
+            actions.append(rename, disconnect); card.append(actions);
           } else {
-            const form = document.createElement('form'); form.className = 'connect-form';
-            const input = document.createElement('input'); input.type = 'password'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.placeholder = 'This TV’s password'; input.setAttribute('aria-label', `Password for ${device.name}`); input.required = true;
+            const form = document.createElement('form'); form.className = 'connect-form'; form.autocomplete = 'off';
+            // Keep this as a text field with password masking so browser password
+            // managers do not mistake every TV's device code for the CMS login.
+            const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.name = `tv-device-code-${device.id}`; input.style.webkitTextSecurity = 'disc'; input.spellcheck = false; input.placeholder = 'This TV’s password'; input.setAttribute('aria-label', `Password for ${deviceLabel(device)}`); input.setAttribute('data-1p-ignore', 'true'); input.setAttribute('data-lpignore', 'true'); input.setAttribute('data-bwignore', 'true'); input.required = true;
             const connect = document.createElement('button'); connect.className = 'primary'; connect.type = 'submit'; connect.textContent = 'Connect';
             input.dataset.peerPasswordFor = device.id;
             form.append(input, connect);
@@ -577,8 +662,8 @@
                   body: JSON.stringify({ password }),
                 }).then(async (response) => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || 'Could not connect to this TV.'); return body; });
                 peerTokens[device.id] = result.token; savePeerTokens(); selectedIds.add(device.id); saveSelection();
-                await refreshStatuses(); renderDevices(); updateSummary(); await renderStoragePanels(); notify(`Connected to ${device.name}.`);
-              } catch (error) { notify(`${device.name}: ${error.message}`, true); }
+                await refreshStatuses(); renderDevices(); updateSummary(); await renderStoragePanels(); notify(`Connected to ${deviceLabel(device)}.`);
+              } catch (error) { notify(`${deviceLabel(device)}: ${error.message}`, true); }
               finally { connect.disabled = false; }
             });
             card.append(form);
@@ -602,6 +687,7 @@
             if (peerEdit.start !== null && peerEdit.end !== null) restoredInput.setSelectionRange(peerEdit.start, peerEdit.end);
           }
         }
+        refreshHealthPanels();
       }
 
       function updateSummary() {
@@ -632,6 +718,11 @@
             finally { clearTimeout(timeout); }
           }));
           currentDeviceId = data.deviceId || devices.find((d) => d.self)?.id || '';
+          for (const device of devices) knownDevices[device.id] = {
+            id: device.id, name: device.name, address: device.address, port: device.port,
+            appVersion: device.appVersion, protocolVersion: device.protocolVersion, self: Boolean(device.self), online: Boolean(device.online),
+          };
+          try { localStorage.setItem(KNOWN_DEVICES_KEY, JSON.stringify(knownDevices)); } catch (_) { }
           const known = new Set(devices.map((d) => d.id));
           if (!selectedIds.size && currentDeviceId) selectedIds.add(currentDeviceId);
           for (const id of [...selectedIds]) if (!known.has(id) && !peerTokens[id]) selectedIds.delete(id);
@@ -653,8 +744,10 @@
           $('adsRotateButton').textContent = `Rotate Ads ${localStatus.adsRotation || 0}°`;
           $('adsStatus').textContent = localStatus.adsActive ? `Playing ${localStatus.adsIndex}/${localStatus.adsCount}` : 'Stopped';
           $('adsStatus').className = `badge ${localStatus.adsActive ? 'online' : 'offline'}`;
-          if (localStatus.timerSeconds) $('seconds').value = localStatus.timerSeconds;
-          if (localStatus.adsSeconds) $('adsSeconds').value = localStatus.adsSeconds;
+          if (localStatus.timerSeconds && document.activeElement !== $('seconds')) $('seconds').value = localStatus.timerSeconds;
+          // Status polling runs every few seconds. Do not replace the value
+          // while the operator is editing it; otherwise typing appears to refresh.
+          if (localStatus.adsSeconds && document.activeElement !== $('adsSeconds')) $('adsSeconds').value = localStatus.adsSeconds;
         }
       }
 
@@ -673,6 +766,7 @@
         const ok = results.filter((r) => r.ok).length;
         const failed = results.filter((r) => !r.ok);
         $('summaryAction').textContent = label;
+        try { localStorage.setItem(LAST_ACTION_KEY, label); } catch (_) { }
         if (!failed.length) notify(`${label}: completed on ${ok} TV${ok === 1 ? '' : 's'}.`);
         else notify(`${label}: ${ok}/${results.length} succeeded. ${failed.map((r) => `${r.name}: ${r.error}`).join(' · ')}`, true);
       }
@@ -681,22 +775,42 @@
         let targets;
         try { targets = requireTargets(); } catch (error) { notify(error.message, true); return; }
         busy = true;
-        document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton').forEach((button) => { button.disabled = true; });
+        document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton,#playWebButton,#playYoutubeButton').forEach((button) => { button.disabled = true; });
         try {
           const results = await Promise.all(targets.map(async (device) => {
             try {
               const route = type === 'reloadApp' ? 'reload' : 'command';
               const body = route === 'reload' ? {} : { type, payload };
               await request(device, route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-              return { id: device.id, name: device.name, ok: true };
-            } catch (error) { return { id: device.id, name: device.name, ok: false, error: error.message }; }
+              return { id: device.id, name: deviceLabel(device), ok: true };
+            } catch (error) { return { id: device.id, name: deviceLabel(device), ok: false, error: error.message }; }
           }));
           reportResults(label, results);
           await refreshStatuses();
         } finally {
           busy = false;
-          document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton').forEach((button) => { button.disabled = false; });
+          document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton,#playWebButton,#playYoutubeButton').forEach((button) => { button.disabled = false; });
         }
+      }
+
+      function normalizePlaybackLink(value) {
+        let link = String(value || '').trim();
+        if (!link) throw new Error('Enter a link first.');
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(link)) link = `https://${link}`;
+        const parsed = new URL(link);
+        if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+          throw new Error('Enter a valid HTTP or HTTPS link.');
+        }
+        return parsed.href;
+      }
+      function playWebContent(kind) {
+        const input = $(kind === 'youtube' ? 'youtubePlaybackUrl' : 'webPlaybackUrl');
+        try {
+          const parsed = new URL(normalizePlaybackLink(input.value));
+          if (kind === 'youtube' && parsed.protocol === 'http:') parsed.protocol = 'https:';
+          const url = parsed.href;
+          runCommand('webPlay', { kind, url }, kind === 'youtube' ? 'Play YouTube' : 'Play website');
+        } catch (error) { notify(error.message || 'Enter a valid link.', true); input.focus(); }
       }
 
       async function uploadPdfTo(device, file) {
@@ -712,8 +826,8 @@
         try {
           for (const file of files) {
             const settled = await Promise.all(targets.map(async (device) => {
-              try { await uploadPdfTo(device, file); return { id: device.id, name: device.name, ok: true }; }
-              catch (error) { return { id: device.id, name: device.name, ok: false, error: error.message }; }
+              try { await uploadPdfTo(device, file); return { id: device.id, name: deviceLabel(device), ok: true }; }
+              catch (error) { return { id: device.id, name: deviceLabel(device), ok: false, error: error.message }; }
             }));
             results.push(...settled);
           }
@@ -768,12 +882,12 @@
                 await uploadAdFile(device, file, (current) => {
                   const amount = Math.min(file.size, current);
                   $('adsProgressFill').style.width = `${Math.round(((completed + base + amount) / Math.max(total, 1)) * 100)}%`;
-                  $('adsProgressText').textContent = `Uploading ${file.name} to ${device.name}`;
+                  $('adsProgressText').textContent = `Uploading ${file.name} to ${deviceLabel(device)}`;
                 });
                 deviceCompleted += file.size;
-              } catch (error) { results.push({ id: device.id, name: device.name, ok: false, error: error.message }); break; }
+              } catch (error) { results.push({ id: device.id, name: deviceLabel(device), ok: false, error: error.message }); break; }
             }
-            if (!results.some((r) => r.id === device.id && !r.ok)) results.push({ id: device.id, name: device.name, ok: true });
+            if (!results.some((r) => r.id === device.id && !r.ok)) results.push({ id: device.id, name: deviceLabel(device), ok: true });
             completed += deviceCompleted;
           }
           $('adsFiles').value = ''; $('adsProgressFill').style.width = '100%';
@@ -785,9 +899,13 @@
         const type = button.dataset.command;
         if (type === 'clearLibrary' && !confirm('Clear the PDF library on every selected TV?')) return;
         if (type === 'clearAds' && !confirm('Clear CMS-uploaded Ads on every selected TV?')) return;
-        const labels = { openPdf: 'Open PDFs', previous: 'Previous page', next: 'Next page', rotate: 'Rotate PDF', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear PDF library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads' };
+        const labels = { openPdf: 'Open PDFs', previous: 'Previous page', next: 'Next page', rotate: 'Rotate PDF', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear PDF library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads', webClose: 'Close web playback' };
         runCommand(type, {}, labels[type] || type);
       }));
+      $('playWebButton').addEventListener('click', () => playWebContent('web'));
+      $('playYoutubeButton').addEventListener('click', () => playWebContent('youtube'));
+      $('webPlaybackUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') playWebContent('web'); });
+      $('youtubePlaybackUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') playWebContent('youtube'); });
       $('setSecondsButton').addEventListener('click', () => runCommand('timerSeconds', { seconds: Number($('seconds').value) }, 'Set PDF duration'));
       $('setAdsSecondsButton').addEventListener('click', () => runCommand('adsSeconds', { seconds: Number($('adsSeconds').value) }, 'Set Ads duration'));
       $('selectAllButton').addEventListener('click', () => { selectedIds = new Set(connectedDevices().map((d) => d.id)); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
@@ -812,7 +930,7 @@
       }
       async function renderStoragePanels() {
         const targets = storageTargets();
-        const signature = targets.map((device) => [device.id, device.address || '', device.port || 8081, device.name || ''].join('@')).join('|');
+        const signature = targets.map((device) => [device.id, device.address || '', device.port || 8081, deviceLabel(device)].join('@')).join('|');
         const container = $('storageDevices');
         if (signature === storageTargetSignature && container.querySelector('.storage-device-card')) return;
         storageTargetSignature = signature;
@@ -826,7 +944,7 @@
       function createStoragePanel(device) {
         const card = document.createElement('section'); card.className = 'storage-device-card'; card.dataset.storageDeviceId = device.id;
         const heading = document.createElement('div'); heading.className = 'storage-device-heading';
-        const name = document.createElement('strong'); name.textContent = device.name || 'TV';
+        const name = document.createElement('strong'); name.textContent = deviceLabel(device);
         const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = device.self ? 'This TV' : 'Selected TV';
         heading.append(name, badge);
         const address = document.createElement('div'); address.className = 'device-address'; address.textContent = formatAddress(device);
@@ -837,14 +955,14 @@
         newFolder.addEventListener('click', async () => {
           const name = prompt('Folder name'); if (!name) return;
           try { await storageAction(device, 'storage/folder', { action: 'create', path: storagePaths[device.id] || '', name }); await loadStorage(device); }
-          catch (error) { notify(device.name + ': ' + error.message, true); }
+          catch (error) { notify(deviceLabel(device) + ': ' + error.message, true); }
         });
-        const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.multiple = true; fileInput.setAttribute('aria-label', 'Files to upload to ' + (device.name || 'TV'));
+        const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.multiple = true; fileInput.setAttribute('aria-label', 'Files to upload to ' + deviceLabel(device));
         const upload = document.createElement('button'); upload.type = 'button'; upload.className = 'primary'; upload.textContent = 'Upload';
         upload.addEventListener('click', async () => {
-          const files = [...fileInput.files]; if (!files.length) return notify('Choose files to upload to ' + (device.name || 'TV') + '.', true);
+          const files = [...fileInput.files]; if (!files.length) return notify('Choose files to upload to ' + deviceLabel(device) + '.', true);
           upload.disabled = true;
-          const progress = card.querySelector('.storage-progress'); progress.textContent = 'Uploading to ' + (device.name || 'TV') + '...';
+          const progress = card.querySelector('.storage-progress'); progress.textContent = 'Uploading to ' + deviceLabel(device) + '...';
           try {
             for (const file of files) {
               const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
@@ -882,6 +1000,77 @@
       }
       function parentPath(path) { const parts = path.split('/').filter(Boolean); parts.pop(); return parts.join('/'); }
       function bytes(value) { if (!value) return '0 B'; const unit = ['B','KB','MB','GB','TB']; const n = Math.min(unit.length - 1, Math.floor(Math.log(value) / Math.log(1024))); return (value / Math.pow(1024,n)).toFixed(n ? 1 : 0) + ' ' + unit[n]; }
+      function healthTargets() {
+        const current = new Map(devices.map((device) => [device.id, device]));
+        return [...selectedIds].map((id) => current.get(id) || (peerTokens[id] && knownDevices[id] ? { ...knownDevices[id], online: false } : null))
+          .filter((device) => device && deviceToken(device) && compatible(device));
+      }
+      function makeHealthCard(device) {
+        const card = document.createElement('article'); card.className = 'health-device-card'; card.dataset.healthDeviceId = device.id;
+        const heading = document.createElement('div'); heading.className = 'health-device-title';
+        const title = document.createElement('span'); title.textContent = deviceLabel(device);
+        const badge = document.createElement('span'); badge.className = `badge ${device.online ? 'online' : 'offline'}`; badge.textContent = device.online ? 'Online' : 'Offline';
+        heading.append(title, badge);
+        const metrics = document.createElement('div'); metrics.className = 'health-metrics';
+        for (const [label, key] of [['App version', 'version'], ['Storage free / total', 'storage'], ['Last seen', 'lastSeen']]) {
+          const metric = document.createElement('div'); metric.className = 'health-metric';
+          const caption = document.createElement('span'); caption.textContent = label;
+          const value = document.createElement('strong'); value.dataset.healthMetric = key; value.textContent = 'Loading…';
+          metric.append(caption, value); metrics.append(metric);
+        }
+        const errors = document.createElement('div'); errors.className = 'health-errors'; errors.dataset.healthErrors = 'true';
+        card.append(heading, metrics, errors);
+        return card;
+      }
+      function updateHealthCard(card, device, data, failed = false) {
+        const title = card.querySelector('.health-device-title span'); title.textContent = deviceLabel(device);
+        const badge = card.querySelector('.badge'); badge.className = `badge ${device.online && !failed ? 'online' : 'offline'}`; badge.textContent = device.online && !failed ? 'Online' : 'Unavailable';
+        card.querySelector('[data-health-metric="version"]').textContent = data?.appVersion || device.appVersion || '—';
+        card.querySelector('[data-health-metric="storage"]').textContent = Number.isFinite(data?.storageFreeBytes) && Number.isFinite(data?.storageTotalBytes)
+          ? `${bytes(data.storageFreeBytes)} free / ${bytes(data.storageTotalBytes)}` : 'Unavailable';
+        const seen = Number(lastSeenTimes[device.id]);
+        card.querySelector('[data-health-metric="lastSeen"]').textContent = seen ? new Date(seen).toLocaleString() : 'Not seen yet';
+        const errors = card.querySelector('[data-health-errors]'); errors.replaceChildren();
+        const recent = Array.isArray(data?.playbackErrors) ? data.playbackErrors.slice(-5).reverse() : [];
+        if (!recent.length) { const empty = document.createElement('div'); empty.className = 'field-note'; empty.textContent = failed ? 'Could not load TV error history.' : 'No recent playback errors.'; errors.append(empty); return; }
+        for (const entry of recent) {
+          const item = document.createElement('div'); item.className = 'health-error';
+          const text = document.createElement('span'); text.textContent = `${entry.source || 'Playback'}: ${entry.message || 'Unknown error'}`;
+          const time = document.createElement('time'); time.textContent = Number(entry.at) ? new Date(Number(entry.at)).toLocaleString() : '';
+          item.append(text, time); errors.append(item);
+        }
+      }
+      async function refreshHealthPanels(force = false) {
+        if (!token) return;
+        const targets = healthTargets();
+        const signature = targets.map((device) => `${device.id}@${deviceLabel(device)}@${device.online}`).join('|');
+        const changed = signature !== healthTargetSignature;
+        const container = $('healthDevices');
+        if (changed) {
+          healthTargetSignature = signature;
+          container.replaceChildren();
+          if (!targets.length) {
+            const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Select a connected TV to view its health.'; container.append(empty); return;
+          }
+          for (const device of targets) container.append(makeHealthCard(device));
+        }
+        const now = Date.now();
+        if (healthBusy || (!changed && !force && now - lastHealthRefreshAt < 15000)) return;
+        healthBusy = true; lastHealthRefreshAt = now;
+        try {
+          await Promise.all(targets.map(async (device) => {
+            const card = [...container.querySelectorAll('.health-device-card')].find((item) => item.dataset.healthDeviceId === device.id);
+            if (!card) return;
+            try {
+              const data = device.online ? await request(device, 'health') : null;
+              updateHealthCard(card, device, data);
+            } catch (_) { updateHealthCard(card, device, null, true); }
+          }));
+        } finally {
+          healthBusy = false;
+          if (signature !== healthTargetSignature) refreshHealthPanels(true);
+        }
+      }
       async function storageAction(device, endpoint, body) {
         return request(device, endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       }
@@ -893,24 +1082,25 @@
         const rename = document.createElement('button'); rename.textContent = 'Rename'; rename.addEventListener('click', async () => {
           const name = prompt('New name', item.name); if (!name || name === item.name) return;
           try { await storageAction(device, item.folder ? 'storage/folder' : 'storage/file', { action: 'rename', path: item.path, name }); await loadStorage(device); }
-          catch (error) { notify(device.name + ': ' + error.message, true); }
+          catch (error) { notify(deviceLabel(device) + ': ' + error.message, true); }
         });
         const move = document.createElement('button'); move.textContent = 'Move'; move.addEventListener('click', async () => {
           const targetPath = prompt('Destination folder path (relative to TV storage)', storagePaths[device.id] || ''); if (targetPath === null) return;
           try { await storageAction(device, 'storage/move', { sourcePath: item.path, targetPath }); await loadStorage(device); }
-          catch (error) { notify(device.name + ': ' + error.message, true); }
+          catch (error) { notify(deviceLabel(device) + ': ' + error.message, true); }
         });
         const remove = document.createElement('button'); remove.className = 'danger'; remove.textContent = 'Delete'; remove.addEventListener('click', async () => {
-          if (!confirm('Delete ' + item.name + (item.folder ? ' and everything inside it' : '') + ' on ' + (device.name || 'this TV') + '?')) return;
+          if (!confirm('Delete ' + item.name + (item.folder ? ' and everything inside it' : '') + ' on ' + deviceLabel(device) + '?')) return;
           try { await storageAction(device, item.folder ? 'storage/folder' : 'storage/file', { action: 'delete', path: item.path }); await loadStorage(device); }
-          catch (error) { notify(device.name + ': ' + error.message, true); }
+          catch (error) { notify(deviceLabel(device) + ': ' + error.message, true); }
         });
         row.append(open, size, rename, move, remove); return row;
       }
       async function initialize() {
         $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
-        await refreshAll(); await renderStoragePanels();
+        await refreshAll(); await renderStoragePanels(); await refreshHealthPanels(true);
         setInterval(refreshAll, 3000);
+        setInterval(() => refreshHealthPanels(true), 15000);
       }
       if (token) initialize().catch((error) => { localStorage.removeItem(TOKEN_KEY); token = ''; $('cms').classList.add('hidden'); $('loginPage').classList.remove('hidden'); say(error.message, true, 'loginMessage'); });
     })();

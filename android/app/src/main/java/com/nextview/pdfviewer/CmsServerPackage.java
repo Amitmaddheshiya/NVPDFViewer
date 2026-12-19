@@ -20,6 +20,7 @@ public class CmsServerPackage implements ReactPackage {
     public List<ViewManager> createViewManagers(ReactApplicationContext reactContext) {
         List<ViewManager> managers = new ArrayList<>();
         managers.add(new ScreenShareReceiverViewManager());
+        managers.add(new CmsWebPlaybackViewManager());
         return managers;
     }
 }

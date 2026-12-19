@@ -7,6 +7,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -136,33 +137,52 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
         try {
             Activity activity = getCurrentActivity();
             if (activity == null) { promise.reject("NO_ACTIVITY", "TV activity is unavailable"); return; }
-            // MediaStore fallback needs its normal media grants on Android 13+
-            // even when a vendor exposes an All Files toggle.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasUsbStorageAccess()) {
+                // Open the actual All files access page directly. Do this
+                // before requesting any media runtime permission so the owner
+                // lands on the required special-access switch immediately.
+                openAllFilesSettings(activity);
+                promise.resolve(false);
+                return;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // MediaStore fallback needs its normal media grants on Android 13+
+                // even when All files access is already enabled.
                 activity.requestPermissions(new String[]{
                         "android.permission.READ_MEDIA_IMAGES",
                         "android.permission.READ_MEDIA_VIDEO"
                 }, 2001);
             }
-            if (hasUsbStorageAccess()) {
-                ensurePublicAdsDirectory();
-                promise.resolve(true);
-                return;
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                try {
-                    activity.startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:" + activity.getPackageName())));
-                } catch (Exception ignored) {
-                    // Some TV firmware only exposes the generic All files page.
-                    activity.startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                }
-                promise.resolve(false);
-            } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasUsbStorageAccess()) {
+                // Android 6–10 do not have the special All files access page.
+                // Their owner-controlled equivalent is the runtime storage prompt.
                 activity.requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 2001);
                 promise.resolve(false);
-            }
+            } else if (hasUsbStorageAccess()) {
+                ensurePublicAdsDirectory();
+                promise.resolve(true);
+            } else promise.resolve(false);
         } catch (Exception error) { promise.reject("USB_PERMISSION_ERROR", error.getMessage(), error); }
+    }
+
+    private void openAllFilesSettings(Activity activity) {
+        String packageUri = "package:" + activity.getPackageName();
+        Intent[] settingsIntents = new Intent[]{
+                new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse(packageUri)),
+                new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse(packageUri))
+        };
+        for (Intent intent : settingsIntents) {
+            try {
+                activity.startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+                // TV vendors sometimes omit the app-specific or generic page;
+                // try the next system settings destination.
+            }
+        }
+        throw new IllegalStateException("This TV did not provide a storage-permission settings page.");
     }
 
     @ReactMethod
@@ -217,7 +237,12 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
     }
 
     private boolean hasUsbStorageAccess() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return getReactApplicationContext().checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE")
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
     }
 
     private List<File> scanMountedUsbAds() {

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Environment;
+import android.os.StatFs;
 
 import org.json.JSONObject;
 import org.json.JSONArray;
@@ -175,6 +176,7 @@ class CmsHttpServer extends NanoHTTPD {
                 if (!authorized(session)) return cors(json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}"));
                 return cors(json(Response.Status.OK, stateJson));
             }
+            if ("/api/health".equals(uri) && Method.GET.equals(session.getMethod())) return cors(deviceHealth(session));
             if ("/api/devices".equals(uri) && Method.GET.equals(session.getMethod())) {
                 if (!authorized(session)) return cors(json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}"));
                 DeviceProvider provider = deviceProvider;
@@ -560,14 +562,79 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart")) {
+        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|webPlay|webClose")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
+        }
+        JSONObject payload = body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload");
+        if ("webPlay".equals(type)) {
+            try {
+                payload = sanitizeWebPlaybackPayload(payload);
+            } catch (IllegalArgumentException error) {
+                return json(Response.Status.BAD_REQUEST, "{\"error\":\"" + escape(error.getMessage()) + "\"}");
+            }
         }
         JSONObject event = new JSONObject();
         event.put("id", UUID.randomUUID().toString());
         event.put("type", type);
-        event.put("payload", body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload"));
+        event.put("payload", payload);
         return dispatch(event, 5, "{}");
+    }
+
+    private JSONObject sanitizeWebPlaybackPayload(JSONObject payload) {
+        String kind = payload.optString("kind", "").trim().toLowerCase(java.util.Locale.ROOT);
+        String rawUrl = payload.optString("url", "").trim();
+        if (rawUrl.isEmpty() || rawUrl.length() > 2048) {
+            throw new IllegalArgumentException("Enter a valid web or YouTube link.");
+        }
+        for (int index = 0; index < rawUrl.length(); index++) {
+            if (Character.isISOControl(rawUrl.charAt(index))) {
+                throw new IllegalArgumentException("Enter a valid web or YouTube link.");
+            }
+        }
+        Uri uri = Uri.parse(rawUrl);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (host == null || host.isEmpty() || uri.getUserInfo() != null
+                || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+            throw new IllegalArgumentException("Use a valid HTTP or HTTPS link.");
+        }
+        JSONObject result = new JSONObject();
+        try {
+            if ("web".equals(kind)) {
+                result.put("kind", "web");
+                result.put("url", uri.toString());
+                result.put("videoId", "");
+                return result;
+            }
+            if (!"youtube".equals(kind) || !"https".equalsIgnoreCase(scheme)) {
+                throw new IllegalArgumentException("Choose Web or enter a supported YouTube video link.");
+            }
+            String normalizedHost = host.toLowerCase(java.util.Locale.ROOT);
+            if (!(normalizedHost.equals("youtube.com") || normalizedHost.endsWith(".youtube.com")
+                    || normalizedHost.equals("youtu.be") || normalizedHost.equals("youtube-nocookie.com")
+                    || normalizedHost.endsWith(".youtube-nocookie.com"))) {
+                throw new IllegalArgumentException("Enter a YouTube video link.");
+            }
+            String videoId = uri.getQueryParameter("v");
+            java.util.List<String> path = uri.getPathSegments();
+            if (videoId == null || videoId.isEmpty()) {
+                if (normalizedHost.equals("youtu.be")) {
+                    videoId = path.isEmpty() ? "" : path.get(0);
+                } else if (path.size() >= 2 && ("shorts".equals(path.get(0)) || "embed".equals(path.get(0))
+                        || "live".equals(path.get(0)) || "v".equals(path.get(0)))) {
+                    videoId = path.get(1);
+                }
+            }
+            if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) {
+                throw new IllegalArgumentException("That YouTube link does not contain a supported video.");
+            }
+            result.put("kind", "youtube");
+            result.put("videoId", videoId);
+            result.put("url", "https://www.youtube-nocookie.com/embed/" + videoId);
+            return result;
+        } catch (org.json.JSONException error) {
+            throw new IllegalArgumentException("Could not prepare this link for playback.");
+        }
     }
 
     private Response reloadApp(IHTTPSession session) throws Exception {
@@ -779,6 +846,29 @@ class CmsHttpServer extends NanoHTTPD {
             if (device != null && device.optBoolean("self")) return json(Response.Status.OK, device.toString());
         }
         return json(Response.Status.SERVICE_UNAVAILABLE, "{\"error\":\"Device info unavailable\"}");
+    }
+
+    private Response deviceHealth(IHTTPSession session) {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        try {
+            JSONObject result = new JSONObject();
+            result.put("appVersion", context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName);
+            result.put("checkedAt", System.currentTimeMillis());
+            try {
+                StatFs storage = new StatFs(Environment.getExternalStorageDirectory().getAbsolutePath());
+                result.put("storageTotalBytes", storage.getTotalBytes());
+                result.put("storageFreeBytes", storage.getAvailableBytes());
+            } catch (Exception ignored) {
+                result.put("storageTotalBytes", JSONObject.NULL);
+                result.put("storageFreeBytes", JSONObject.NULL);
+            }
+            String errors = context.getSharedPreferences("cms_library", Context.MODE_PRIVATE)
+                    .getString("playback_error_log", "[]");
+            result.put("playbackErrors", new JSONArray(errors));
+            return json(Response.Status.OK, result.toString());
+        } catch (Exception error) {
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"TV health information is unavailable\"}");
+        }
     }
 
     private Response json(Response.Status status, String value) { return newFixedLengthResponse(status, "application/json; charset=utf-8", value); }

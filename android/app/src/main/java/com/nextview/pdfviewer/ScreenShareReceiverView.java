@@ -10,6 +10,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.facebook.react.uimanager.ThemedReactContext;
+import com.facebook.react.bridge.Arguments;
+import com.facebook.react.bridge.WritableMap;
+import com.facebook.react.modules.core.DeviceEventManagerModule;
 
 import org.json.JSONObject;
 
@@ -40,7 +43,7 @@ final class ScreenShareReceiverView extends FrameLayout {
                 updateSession();
             }
         });
-        webView.addJavascriptInterface(new ReceiverBridge(), "ScreenReceiver");
+        webView.addJavascriptInterface(new ReceiverBridge(context), "ScreenReceiver");
         addView(webView, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         loadReceiverPage(context);
@@ -75,12 +78,23 @@ final class ScreenShareReceiverView extends FrameLayout {
     }
 
     private void showError(ThemedReactContext context, String message) {
+        emitPlaybackError(message);
         TextView label = new TextView(context);
         label.setText(message);
         label.setTextColor(Color.WHITE);
         label.setBackgroundColor(Color.BLACK);
         label.setGravity(android.view.Gravity.CENTER);
         addView(label, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    private void emitPlaybackError(String message) {
+        try {
+            WritableMap payload = Arguments.createMap();
+            payload.putString("source", "PC screen share");
+            payload.putString("message", message == null ? "Screen-share receiver failed." : message);
+            ((ThemedReactContext) getContext()).getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                    .emit("cmsPlaybackError", payload);
+        } catch (Exception ignored) { }
     }
 
     void release() {
@@ -94,9 +108,22 @@ final class ScreenShareReceiverView extends FrameLayout {
     }
 
     private static final class ReceiverBridge {
+        private final ThemedReactContext context;
+        ReceiverBridge(ThemedReactContext context) { this.context = context; }
+
         @JavascriptInterface
         public String getOffer(String sessionId, long knownVersion) {
             return CmsHttpServer.screenShareOfferSnapshot(sessionId, knownVersion).toString();
+        }
+
+        @JavascriptInterface
+        public void recordError(String message) {
+            try {
+                WritableMap payload = Arguments.createMap();
+                payload.putString("source", "PC screen share");
+                payload.putString("message", message == null ? "Screen-share connection failed." : message);
+                context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit("cmsPlaybackError", payload);
+            } catch (Exception ignored) { }
         }
 
         @JavascriptInterface
