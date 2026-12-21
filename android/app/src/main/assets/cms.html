@@ -642,6 +642,10 @@
       #screenSections .screen-section-media-actions > button:first-child { flex: 1 1 0; }
       #screenSections .screen-section-media-actions > button:nth-child(2) { flex: 0 1 70px; }
       #screenSections .screen-section-media-actions > .screen-section-media-status { padding-right: 5px; padding-left: 5px; font-size: 9px; }
+      .screen-section-live-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: 5px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+      .screen-section-live-controls > button { flex: 1 1 auto; min-width: 64px; min-height: 29px; padding: 3px 5px; font-size: 9px; }
+      .screen-section-duration-label { display: flex; flex: 1 1 110px; flex-direction: column; gap: 2px; min-width: 0; color: var(--muted); font-size: 9px; }
+      .screen-section-duration-label input { width: 100%; min-height: 29px; padding: 3px 5px; font-size: 10px; }
     }
     @media (min-width: 761px) and (max-width: 1199px) {
       #cms > #cmsSidebar { grid-column: 1 / span 3; }
@@ -782,7 +786,12 @@
       #screenSections .screen-section-editor > .screen-section-url-field,
       #screenSections .screen-section-editor > .screen-section-media-field,
       #screenSections .screen-section-editor > .screen-section-media-actions,
-      #screenSections .screen-section-editor > button { grid-column: 1 / -1; }
+      #screenSections .screen-section-editor > button,
+      #screenSections .screen-section-editor > .screen-section-live-controls { grid-column: 1 / -1; }
+      #screenSections .screen-section-live-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+      #screenSections .screen-section-live-controls > button { min-width: 0; min-height: 36px; font-size: 10px; }
+      #screenSections .screen-section-duration-label { grid-column: 1 / -1; font-size: 10px; }
+      #screenSections .screen-section-duration-label input { min-height: 36px; }
       #cmsMainWorkspace > section[aria-label="Published screen layout"] > .screen-layout-controls {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -861,6 +870,21 @@
     }
     .panel-heading h2 { margin: 0; }
     .ads-web-heading h3 { padding: 4px 8px; }
+    .screen-section-editor {
+      border: 1px solid color-mix(in srgb, #5ba8ef 62%, var(--line));
+      border-left: 4px solid #5ba8ef;
+      border-radius: 11px;
+      background: linear-gradient(140deg, color-mix(in srgb, #3279ba 10%, var(--panel2)), var(--panel2) 58%);
+      box-shadow: inset 0 1px 0 #ffffff0c, 0 3px 12px #0002;
+    }
+    .screen-section-editor > strong {
+      width: fit-content;
+      padding: 4px 8px;
+      border: 1px solid color-mix(in srgb, #5ba8ef 48%, var(--line));
+      border-radius: 7px;
+      background: color-mix(in srgb, #3279ba 16%, var(--panel));
+      color: #8fc8ff;
+    }
   </style>
 </head>
 <body>
@@ -939,8 +963,8 @@
     </section>
 
     <section class="panel" aria-label="Published screen layout">
-      <div class="panel-heading"><div><h2>Design your TV screen</h2><p>Drag a tile to move it. Drag its lower corner to resize it. Choose what each section shows, then publish the finished screen.</p></div></div>
-      <div class="toolbar"><button id="addScreenSection" type="button">Add section</button><button id="publishScreenButton" class="primary" type="button">Publish screen</button><button id="screenModeToggle" type="button">Start screen</button><button id="clearPublishAdsButton" class="danger" type="button">Clear publish + play Ads</button><span id="screenPublishStatus" class="field-note">No layout changes published in this editor yet.</span></div>
+      <div class="panel-heading"><div><h2>Design your TV screen</h2><p>Drag a tile to move it. Drag its lower corner to resize it. When the ticker is on, sections fit in the space left beside the ticker.</p></div></div>
+        <div class="toolbar"><button id="addScreenSection" type="button">Add section</button><button id="equalizeScreenSectionsButton" type="button">Equalize sections</button><button id="publishScreenButton" class="primary" type="button">Publish screen</button><button id="screenModeToggle" type="button">Start screen</button><button id="screenRotateButton" type="button">Rotate all 0°</button><button id="clearPublishAdsButton" class="danger" type="button">Clear publish + play Ads</button><span id="screenPublishStatus" class="field-note">No layout changes published in this editor yet.</span></div>
       <div id="screenLayoutPreview" aria-label="Draggable layout preview" style="position:relative;width:100%;max-width:900px;aspect-ratio:16/9;min-height:180px;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#080d18;touch-action:none"></div>
       <div id="screenSections" class="button-grid"></div>
       <div class="screen-layout-controls">
@@ -1044,6 +1068,7 @@
       let selectedIds = new Set(readArray(SELECTED_KEY));
       let statuses = {};
       let busy = false;
+      let screenEditorRotation = 0;
       let refreshing = false;
       let toastTimer = null;
       const storagePaths = Object.create(null);
@@ -1798,7 +1823,7 @@
         let targets;
         try { targets = requireTargets(); } catch (error) { notify(error.message, true); return; }
         busy = true;
-        document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#clearPublishAdsButton').forEach((button) => { button.disabled = true; });
+        document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#screenRotateButton,#clearPublishAdsButton').forEach((button) => { button.disabled = true; });
         try {
           const results = await Promise.all(targets.map(async (device) => {
             try {
@@ -1814,7 +1839,7 @@
           return results;
         } finally {
           busy = false;
-          document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#clearPublishAdsButton').forEach((button) => { button.disabled = false; });
+          document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#screenRotateButton,#clearPublishAdsButton').forEach((button) => { button.disabled = false; });
         }
       }
 
@@ -1905,8 +1930,8 @@
         const mediaStatus=document.createElement('span'); mediaStatus.className='muted screen-section-media-status';
         mediaActions.append(upload,clearMedia,mediaStatus); card.append(mediaActions);
         const refreshMedia=()=>{ const isMedia=type.value==='media'; urlLabel.classList.toggle('hidden',isMedia); mediaLabel.classList.toggle('hidden',!isMedia); mediaActions.classList.toggle('hidden',!isMedia); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist`; clearMedia.disabled=!card._mediaItems.length; };
-        type.addEventListener('change',refreshMedia); refreshMedia();
-        clearMedia.addEventListener('click',()=>{card._mediaItems=[];refreshMedia();localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));notify('This section playlist was cleared.');});
+        refreshMedia();
+        clearMedia.addEventListener('click',()=>{card._mediaItems=[];refreshMedia();refreshLiveControls();localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));notify('This section playlist was cleared.');});
         upload.addEventListener('click',async()=>{
           const picked=[...files.files]; if(!picked.length) return notify('Choose one or more image or video files first.',true);
           const valid=/\.(jpg|jpeg|png|webp|gif|bmp|heic|mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i;
@@ -1933,12 +1958,31 @@
               if(missing) throw new Error(`${missing.storedName} did not appear in storage on ${deviceLabel(device)} after upload.`);
             }
             card._mediaItems.push(...uploadItems.map((entry)=>({type:entry.type,name:entry.storedName,url:'file:///storage/emulated/0/'+folder.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(entry.storedName)})));
-            files.value=''; refreshMedia(); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft())); notify(`Uploaded ${picked.length} file${picked.length===1?'':'s'} to ${targets.length} TV${targets.length===1?'':'s'}.`);
+            files.value=''; refreshMedia(); refreshLiveControls(); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft())); notify(`Uploaded ${picked.length} file${picked.length===1?'':'s'} to ${targets.length} TV${targets.length===1?'':'s'}.`);
           }catch(error){mediaStatus.textContent='Upload incomplete';notify(error.message||'Could not upload screen media.',true);}finally{upload.disabled=false;}
         });
         const coords = {};
         [['x','Left %',0],['y','Top %',0],['width','Width %',100],['height','Height %',100]].forEach(([key,label,fallback]) => { const input=document.createElement('input'); input.type='number'; input.min='0'; input.max='100'; input.step='0.1'; input.value=Number.isFinite(Number(section[key])) ? section[key] : fallback; input.className=`screen-section-${key}`; input.setAttribute('aria-label',label); coords[key]=input; row(label,input); });
         const remove=document.createElement('button'); remove.type='button'; remove.textContent='Remove section'; remove.addEventListener('click',()=>{ if ($('screenSections').children.length > 1) { card.remove(); renderLayoutPreview(); } else notify('Keep at least one section.', true); }); card.append(remove);
+        const liveControls=document.createElement('div'); liveControls.className='screen-section-live-controls';
+        const previous=document.createElement('button'); previous.type='button'; previous.textContent='Previous ad';
+        const next=document.createElement('button'); next.type='button'; next.textContent='Next ad';
+        const imageDuration=document.createElement('input'); imageDuration.type='number'; imageDuration.min='1'; imageDuration.max='3600'; imageDuration.value=String(Math.max(1,Math.min(3600,Number(section.durationSeconds)||10))); imageDuration.className='screen-section-duration'; imageDuration.setAttribute('aria-label','Section image duration in seconds'); imageDuration.title='Image duration in seconds';
+        const durationLabel=document.createElement('label'); durationLabel.className='screen-section-duration-label'; durationLabel.append(document.createTextNode('Set img duration '),imageDuration);
+        const applyDuration=document.createElement('button'); applyDuration.type='button'; applyDuration.textContent='Apply duration';
+        const seekBack=document.createElement('button'); seekBack.type='button'; seekBack.textContent='Video −10s';
+        const seekForward=document.createElement('button'); seekForward.type='button'; seekForward.textContent='Video +10s';
+        liveControls.append(previous,next,durationLabel,applyDuration,seekBack,seekForward); card.append(liveControls);
+        const liveMediaSupported=()=>type.value==='media'&&card._mediaItems.length>0;
+        const refreshLiveControls=()=>{const enabled=liveMediaSupported();const hasImage=card._mediaItems.some((item)=>item.type==='image');const hasVideo=card._mediaItems.some((item)=>item.type==='video');previous.disabled=!enabled;next.disabled=!enabled;imageDuration.disabled=!enabled||!hasImage;applyDuration.disabled=!enabled||!hasImage;seekBack.disabled=!enabled||!hasVideo;seekForward.disabled=!enabled||!hasVideo;liveControls.classList.toggle('hidden',type.value!=='media');};
+        type.addEventListener('change',()=>{refreshMedia();refreshLiveControls();});
+        refreshLiveControls();
+        const sendSectionAction=(command,extra={})=>runCommand(command,{sectionId:card.dataset.sectionId,...extra},command);
+        previous.addEventListener('click',()=>sendSectionAction('screenSectionPrevious'));
+        next.addEventListener('click',()=>sendSectionAction('screenSectionNext'));
+        seekBack.addEventListener('click',()=>sendSectionAction('screenSectionSeek',{direction:'backward',seconds:10}));
+        seekForward.addEventListener('click',()=>sendSectionAction('screenSectionSeek',{direction:'forward',seconds:10}));
+        applyDuration.addEventListener('click',()=>sendSectionAction('screenSectionDuration',{seconds:Number(imageDuration.value)}));
         $('screenSections').append(card);
         if (window.innerWidth <= 760) requestAnimationFrame(() => {
           const container = $('screenSections');
@@ -1949,20 +1993,62 @@
       }
       function renderLayoutPreview() {
         const stage=$('screenLayoutPreview'); if(!stage) return; stage.replaceChildren();
+        const tickerEnabled=$('screenTickerEnabled').checked;
+        const tickerText=$('screenTickerText').value.trim();
+        const tickerSize=Math.max(12,Math.min(72,Number($('screenTickerSize').value)||28));
+        const tickerHeight=tickerEnabled&&tickerText?Math.max(40,Math.ceil(tickerSize*1.5)):0;
+        // Match the TV's 16:9 logical stage (960 x 540), keeping the reserved
+        // fraction consistent across preview sizes.
+        const tickerReserve=Math.min(30,tickerHeight/540*100);
+        const previewScale=(stage.clientHeight||stage.getBoundingClientRect().height||540)/540;
+        const tickerAtTop=$('screenTickerPosition').value==='top';
+        const contentArea=document.createElement('div');
+        Object.assign(contentArea.style,{position:'absolute',left:'0',right:'0',top:tickerAtTop?tickerReserve+'%':'0',height:(100-tickerReserve)+'%',overflow:'hidden'});
+        stage.append(contentArea);
+        if(tickerReserve>0){
+          const tickerBar=document.createElement('div');
+          tickerBar.textContent=tickerText;
+          Object.assign(tickerBar.style,{position:'absolute',left:'0',right:'0',top:tickerAtTop?'0':'auto',bottom:tickerAtTop?'auto':'0',height:tickerReserve+'%',boxSizing:'border-box',display:'flex',alignItems:'center',overflow:'hidden',padding:'0 2%',background:$('screenTickerBackground').value,color:$('screenTickerColor').value,fontSize:`${tickerSize*previewScale}px`,fontWeight:$('screenTickerBold').checked?'700':'400',whiteSpace:'nowrap'});
+          stage.append(tickerBar);
+        }
+        const rotateFrame=(rect,angle)=>angle===90?{x:100-rect.y-rect.height,y:rect.x,width:rect.height,height:rect.width}:angle===180?{x:100-rect.x-rect.width,y:100-rect.y-rect.height,width:rect.width,height:rect.height}:angle===270?{x:rect.y,y:100-rect.x-rect.width,width:rect.height,height:rect.width}:{...rect};
+        const unrotateFrame=(rect,angle)=>angle===90?{x:rect.y,y:100-rect.x-rect.width,width:rect.height,height:rect.width}:angle===180?{x:100-rect.x-rect.width,y:100-rect.y-rect.height,width:rect.width,height:rect.height}:angle===270?{x:100-rect.y-rect.height,y:rect.x,width:rect.height,height:rect.width}:{...rect};
         [...$('screenSections').querySelectorAll('.screen-section-editor')].forEach((card,index)=>{
           const get=(key)=>Number(card.querySelector(`.screen-section-${key}`).value)||0;
+          const x=get('x'),y=get('y'),width=get('width'),height=get('height');
+          const angle=((Number(screenEditorRotation)||0)%360+360)%360;
+          const frame=rotateFrame({x,y,width,height},angle);
           const tile=document.createElement('div'); tile.className='screen-layout-tile'; tile.textContent=`${index+1}: ${card.querySelector('.screen-section-type').selectedOptions[0]?.textContent||'Section'}`;
-          Object.assign(tile.style,{position:'absolute',left:get('x')+'%',top:get('y')+'%',width:get('width')+'%',height:get('height')+'%',boxSizing:'border-box',border:'2px solid #55b8ff',background:'rgba(40,120,190,.28)',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',fontSize:'clamp(10px,2vw,18px)',cursor:'move',userSelect:'none'});
+          Object.assign(tile.style,{position:'absolute',left:frame.x+'%',top:frame.y+'%',width:frame.width+'%',height:frame.height+'%',boxSizing:'border-box',border:'2px solid #55b8ff',background:'rgba(40,120,190,.28)',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',fontSize:'clamp(10px,2vw,18px)',cursor:'move',userSelect:'none'});
           const handle=document.createElement('span'); handle.textContent='◢'; Object.assign(handle.style,{position:'absolute',right:'0',bottom:'0',width:'28px',height:'28px',display:'grid',placeItems:'center',background:'#1685c7',cursor:'nwse-resize',touchAction:'none'}); tile.append(handle);
-          tile.addEventListener('pointerdown',(event)=>{ if(event.button!==0&&event.pointerType==='mouse') return; event.preventDefault(); tile.setPointerCapture(event.pointerId); const box=tile.getBoundingClientRect(); const stageBox=stage.getBoundingClientRect(); const start={x:event.clientX,y:event.clientY,left:get('x'),top:get('y'),width:get('width'),height:get('height'),resize:event.target===handle}; const move=(e)=>{const dx=(e.clientX-start.x)/stageBox.width*100,dy=(e.clientY-start.y)/stageBox.height*100; const vals=start.resize?{width:Math.max(1,Math.min(100-start.left,start.width+dx)),height:Math.max(1,Math.min(100-start.top,start.height+dy))}:{x:Math.max(0,Math.min(100-start.width,start.left+dx)),y:Math.max(0,Math.min(100-start.height,start.top+dy))}; Object.entries(vals).forEach(([key,value])=>{card.querySelector(`.screen-section-${key}`).value=String(Math.round(value*10)/10);}); Object.assign(tile.style,{left:(Number(card.querySelector('.screen-section-x').value)||0)+'%',top:(Number(card.querySelector('.screen-section-y').value)||0)+'%',width:(Number(card.querySelector('.screen-section-width').value)||0)+'%',height:(Number(card.querySelector('.screen-section-height').value)||0)+'%'}); }; const up=()=>{tile.removeEventListener('pointermove',move);tile.removeEventListener('pointerup',up);tile.removeEventListener('pointercancel',up);}; tile.addEventListener('pointermove',move);tile.addEventListener('pointerup',up);tile.addEventListener('pointercancel',up); });
-          stage.append(tile);
+          tile.addEventListener('pointerdown',(event)=>{
+            if(event.button!==0&&event.pointerType==='mouse') return;
+            event.preventDefault(); tile.setPointerCapture(event.pointerId);
+            const stageBox=contentArea.getBoundingClientRect();
+            const start={x:event.clientX,y:event.clientY,frame:{...frame},resize:event.target===handle};
+            const move=(e)=>{
+              const dx=(e.clientX-start.x)/stageBox.width*100,dy=(e.clientY-start.y)/stageBox.height*100;
+              const displayFrame=start.resize
+                ?{x:start.frame.x,y:start.frame.y,width:Math.max(1,Math.min(100-start.frame.x,start.frame.width+dx)),height:Math.max(1,Math.min(100-start.frame.y,start.frame.height+dy))}
+                :{...start.frame,x:Math.max(0,Math.min(100-start.frame.width,start.frame.x+dx)),y:Math.max(0,Math.min(100-start.frame.height,start.frame.y+dy))};
+              const baseFrame=unrotateFrame(displayFrame,angle);
+              Object.entries(baseFrame).forEach(([key,value])=>{card.querySelector(`.screen-section-${key}`).value=String(Math.round(value*10)/10);});
+              const updatedFrame=rotateFrame({x:Number(card.querySelector('.screen-section-x').value)||0,y:Number(card.querySelector('.screen-section-y').value)||0,width:Number(card.querySelector('.screen-section-width').value)||0,height:Number(card.querySelector('.screen-section-height').value)||0},angle);
+              Object.assign(tile.style,{left:updatedFrame.x+'%',top:updatedFrame.y+'%',width:updatedFrame.width+'%',height:updatedFrame.height+'%'});
+            };
+            const up=()=>{tile.removeEventListener('pointermove',move);tile.removeEventListener('pointerup',up);tile.removeEventListener('pointercancel',up);};
+            tile.addEventListener('pointermove',move);tile.addEventListener('pointerup',up);tile.addEventListener('pointercancel',up);
+          });
+          contentArea.append(tile);
         });
       }
       function getScreenDraft() {
-        const sections=[...$('screenSections').querySelectorAll('.screen-section-editor')].map((card,index)=>({ id:card.dataset.sectionId||`section-${index+1}`, type:card.querySelector('.screen-section-type').value, url:card.querySelector('.screen-section-url').value.trim(), ...(card.querySelector('.screen-section-type').value==='media'?{items:card._mediaItems||[],durationSeconds:10}:{}), ...Object.fromEntries(['x','y','width','height'].map(key=>[key,Number(card.querySelector(`.screen-section-${key}`).value)])) }));
-        return { version:1, sections, ticker:{ enabled:$('screenTickerEnabled').checked, animate:!$('screenTickerStopped').checked, text:$('screenTickerText').value.trim(), position:$('screenTickerPosition').value, fontSize:Number($('screenTickerSize').value), speedMs:Number($('screenTickerSpeed').value)*1000, color:$('screenTickerColor').value, background:$('screenTickerBackground').value, bold:$('screenTickerBold').checked } };
+        const sections=[...$('screenSections').querySelectorAll('.screen-section-editor')].map((card,index)=>({ id:card.dataset.sectionId||`section-${index+1}`, type:card.querySelector('.screen-section-type').value, url:card.querySelector('.screen-section-url').value.trim(), ...(card.querySelector('.screen-section-type').value==='media'?{items:card._mediaItems||[],durationSeconds:Math.max(1,Math.min(3600,Math.floor(Number(card.querySelector('.screen-section-duration')?.value)||10)))}:{}), ...Object.fromEntries(['x','y','width','height'].map(key=>[key,Number(card.querySelector(`.screen-section-${key}`).value)])) }));
+        return { version:1, screenRotation:screenEditorRotation, sections, ticker:{ enabled:$('screenTickerEnabled').checked, animate:!$('screenTickerStopped').checked, text:$('screenTickerText').value.trim(), position:$('screenTickerPosition').value, fontSize:Number($('screenTickerSize').value), speedMs:Number($('screenTickerSpeed').value)*1000, color:$('screenTickerColor').value, background:$('screenTickerBackground').value, bold:$('screenTickerBold').checked } };
       }
       function resetScreenEditor() {
+        screenEditorRotation = 0;
+        $('screenRotateButton').textContent = 'Rotate all 90°';
         $('screenSections').replaceChildren();
         addScreenSection({});
         $('screenTickerEnabled').checked = false;
@@ -1981,12 +2067,57 @@
       }
       try {
         const saved=JSON.parse(localStorage.getItem('nvCmsScreenDraft')||'null');
+        screenEditorRotation = [0,90,180,270].includes(Number(saved?.screenRotation)) ? Number(saved.screenRotation) : 0;
+        $('screenRotateButton').textContent = `Rotate all ${(screenEditorRotation + 90) % 360}°`;
         (saved?.sections?.length ? saved.sections : [{}]).slice(0,4).forEach(addScreenSection);
         if(saved?.ticker){ $('screenTickerEnabled').checked=!!saved.ticker.enabled; $('screenTickerStopped').checked=saved.ticker.animate===false; $('screenTickerText').value=saved.ticker.text||''; $('screenTickerPosition').value=saved.ticker.position||'bottom'; $('screenTickerSize').value=saved.ticker.fontSize||28; $('screenTickerSpeed').value=(saved.ticker.speedMs||18000)/1000; $('screenTickerColor').value=saved.ticker.color||'#ffffff'; $('screenTickerBackground').value=saved.ticker.background||'#111111'; $('screenTickerBold').checked=!!saved.ticker.bold; }
       } catch (_) { addScreenSection(); }
       $('screenTickerSettings').classList.toggle('hidden', !$('screenTickerEnabled').checked);
       $('screenTickerEnabled').addEventListener('change',()=>{
         $('screenTickerSettings').classList.toggle('hidden', !$('screenTickerEnabled').checked);
+        renderLayoutPreview();
+        localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+      });
+      $('screenTickerSettings').addEventListener('input',()=>{
+        renderLayoutPreview();
+        localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+      });
+      $('screenTickerSettings').addEventListener('change',()=>{
+        renderLayoutPreview();
+        localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+      });
+      $('screenRotateButton').addEventListener('click',async()=>{
+        const previousRotation = screenEditorRotation;
+        screenEditorRotation = (screenEditorRotation + 90) % 360;
+        $('screenRotateButton').textContent = `Rotate all ${(screenEditorRotation + 90) % 360}°`;
+        renderLayoutPreview();
+        localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+        const results = await runCommand('screenRotate',{rotation:screenEditorRotation},`Rotate all sections to ${screenEditorRotation}°`);
+        if (!results || results.some((result)=>!result.ok)) {
+          screenEditorRotation = previousRotation;
+          $('screenRotateButton').textContent = `Rotate all ${(screenEditorRotation + 90) % 360}°`;
+          renderLayoutPreview();
+          localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+        }
+      });
+      $('equalizeScreenSectionsButton').addEventListener('click',()=>{
+        const cards=[...$('screenSections').querySelectorAll('.screen-section-editor')];
+        const count=cards.length;
+        if(!count) return;
+        const columns=count===3?3:count===4?2:count;
+        const rows=Math.ceil(count/columns);
+        cards.forEach((card,index)=>{
+          const column=index%columns;
+          const row=Math.floor(index/columns);
+          const values={x:column*100/columns,y:row*100/rows,width:100/columns,height:100/rows};
+          // Keep the full fractional percentage. Rounding thirds to one
+          // decimal leaves a visible 0.1% seam between equal sections and
+          // makes their total width differ slightly from the screen width.
+          Object.entries(values).forEach(([key,value])=>{card.querySelector(`.screen-section-${key}`).value=String(value);});
+        });
+        renderLayoutPreview();
+        localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+        notify(`All ${count} sections now use equal-sized boxes. Publish the screen to apply them on TVs.`);
       });
       $('addScreenSection').addEventListener('click',()=>{
         const count=$('screenSections').children.length; if(count>=4) return notify('Layouts can have up to four sections.',true);
@@ -2001,7 +2132,10 @@
         const sections = $('screenSections');
         if (!preview || !sections || window.innerWidth <= 760) return;
         const height = Math.round(preview.getBoundingClientRect().height);
-        if (height > 0) sections.style.height = `${height}px`;
+        if (height > 0) {
+          sections.style.height = `${height}px`;
+          renderLayoutPreview();
+        }
       };
       if (window.ResizeObserver) {
         const screenPreviewObserver = new ResizeObserver(syncScreenSectionViewport);
@@ -2013,6 +2147,7 @@
         const config=getScreenDraft();
         try {
           if(!config.sections.length||config.sections.length>4) throw new Error('Use one to four sections.');
+          if(![0,90,180,270].includes(Number(config.screenRotation))) throw new Error('Screen rotation must be 0°, 90°, 180°, or 270°.');
           config.sections.forEach((s)=>{ if(['web','youtube'].includes(s.type)){ const u=new URL(normalizePlaybackLink(s.url)); if(!['http:','https:'].includes(u.protocol)) throw new Error('Use HTTP or HTTPS for web sections.'); s.url=u.href; } if(s.type==='media'&&(!Array.isArray(s.items)||!s.items.length||s.items.length>100)) throw new Error('Upload or add one to 100 images/videos to this section.'); if(s.type==='media'&&s.items.some((item)=>!item||!['image','video'].includes(item.type)||!/^file:\/\/\/storage\/emulated\/0\//i.test(item.url||''))) throw new Error('Every playlist item must be stored on TV storage.'); if(!['empty','share','web','youtube','media'].includes(s.type)) throw new Error('Unsupported section type.'); if(s.width<=0||s.height<=0||s.x<0||s.y<0||s.x+s.width>100||s.y+s.height>100) throw new Error('Each section must fit inside the screen and have a positive size.'); });
           const localAssets=config.sections.flatMap((s)=>s.type==='media'?(s.items||[]):[]);
           if(localAssets.length){ const targets=requireTargets(); for(const asset of localAssets){ const relative=decodeURIComponent(asset.url.slice('file:///storage/emulated/0/'.length)); const slash=relative.lastIndexOf('/'); const folder=slash<0?'':relative.slice(0,slash); const name=slash<0?relative:relative.slice(slash+1); for(const device of targets){ const data=await request(device,'storage/list?path='+encodeURIComponent(folder),{}); if(!data.items.some((item)=>!item.folder&&item.name===name)) throw new Error(`${name} is missing from ${deviceLabel(device)}. Upload it to all selected TVs first.`); } } }

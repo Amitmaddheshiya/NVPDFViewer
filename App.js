@@ -181,11 +181,24 @@ function ScreenTicker({ ticker, width }) {
     loop.start();
     return () => loop.stop();
   }, [ticker?.enabled, ticker?.text, ticker?.speedMs, ticker?.animate, width, travel]);
-  if (!ticker?.enabled || !ticker?.text) return null;
+  if (!ticker?.enabled || !String(ticker?.text || '').trim()) return null;
   const animate = ticker.animate !== false;
   const size = Math.max(12, Math.min(72, Number(ticker.fontSize) || 28));
+  const height = Math.max(40, Math.ceil(size * 1.5));
   const x = travel.interpolate({ inputRange: [0, 1], outputRange: [width, -Math.max(width, textWidth)] });
-  return <View pointerEvents="none" style={[styles.screenTicker, ticker.position === 'top' ? { top: 0 } : { bottom: 0 }, { backgroundColor: ticker.background || '#000000CC' }]}><Animated.Text onLayout={(event) => setTextWidth(event.nativeEvent.layout.width)} numberOfLines={1} style={{ width: animate ? Math.max(width, String(ticker.text).length * size * 0.65) : '100%', alignSelf: 'stretch', textAlign: animate ? 'left' : 'center', color: ticker.color || '#FFFFFF', fontSize: size, fontWeight: ticker.bold ? 'bold' : 'normal', transform: animate ? [{ translateX: x }] : [] }}>{ticker.text}</Animated.Text></View>;
+  return <View pointerEvents="none" style={[styles.screenTicker, ticker.position === 'top' ? { top: 0 } : { bottom: 0 }, { height, backgroundColor: ticker.background || '#000000CC' }]}><Animated.Text onLayout={(event) => setTextWidth(event.nativeEvent.layout.width)} numberOfLines={1} style={{ width: animate ? Math.max(width, String(ticker.text).length * size * 0.65) : '100%', alignSelf: 'stretch', textAlign: animate ? 'left' : 'center', color: ticker.color || '#FFFFFF', fontSize: size, lineHeight: Math.ceil(size * 1.2), fontWeight: ticker.bold ? 'bold' : 'normal', transform: animate ? [{ translateX: x }] : [] }}>{ticker.text}</Animated.Text></View>;
+}
+
+function rotateSectionFrame(section, rotation) {
+  const angle = ((Number(rotation) || 0) % 360 + 360) % 360;
+  const x = Number(section.x) || 0;
+  const y = Number(section.y) || 0;
+  const width = Number(section.width) || 100;
+  const height = Number(section.height) || 100;
+  if (angle === 90) return { x: 100 - y - height, y: x, width: height, height: width };
+  if (angle === 180) return { x: 100 - x - width, y: 100 - y - height, width, height };
+  if (angle === 270) return { x: y, y: 100 - x - width, width: height, height: width };
+  return { x, y, width, height };
 }
 
 function App() {
@@ -229,6 +242,7 @@ function App() {
   const [publishedScreen, setPublishedScreen] = useState(null);
   const [sectionMediaIndexes, setSectionMediaIndexes] = useState({});
   const [sectionVideoCycles, setSectionVideoCycles] = useState({});
+  const sectionVideoViewsRef = useRef(new Map());
   // Incremented for every item transition, including a one-item playlist
   // wrapping from its end back to itself. Native VideoView otherwise ignores
   // an identical source URI and would stop after the first playback.
@@ -404,6 +418,7 @@ function App() {
         try { screen = rawScreen ? JSON.parse(rawScreen) : null; } catch (_) { screen = null; }
         if (screen?.version === 1 && Array.isArray(screen.sections) && screen.sections.length > 0) {
           setPublishedScreen(screen);
+          setSectionMediaIndexes(screen.sectionMediaIndexes || {});
           setAdsAutoSuppressed(true);
         }
         if (!intent && savedWebPlayback && ['web', 'youtube'].includes(savedWebPlayback.kind) && savedWebPlayback.url) {
@@ -824,6 +839,7 @@ function App() {
       } else if (type === 'publishScreen') {
         const config = data.config;
         if (!config || config.version !== 1 || !Array.isArray(config.sections) || config.sections.length < 1 || config.sections.length > 4) throw new Error('Screen layout must have 1 to 4 sections.');
+        if (![0, 90, 180, 270].includes(Number(config.screenRotation) || 0)) throw new Error('Screen rotation must be 0°, 90°, 180°, or 270°.');
         config.sections.forEach((section) => {
           if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty'].includes(section.type)) throw new Error('A section has an unsupported content type.');
           ['x', 'y', 'width', 'height'].forEach((key) => { if (!Number.isFinite(Number(section[key])) || Number(section[key]) < 0 || Number(section[key]) > 100) throw new Error('Section positions and sizes must be between 0 and 100 percent.'); });
@@ -842,6 +858,57 @@ function App() {
         await PDFRendererModule?.closeDocument?.().catch(() => {});
         setPdfUri(null); setPageImage(null); setCleanMode(false);
         savePlaybackIntent({ type: 'home' });
+      } else if (type === 'screenRotate') {
+        if (!publishedScreen) throw new Error('Publish a screen layout before rotating its sections.');
+        const requestedRotation = Number(data.rotation);
+        if (![0, 90, 180, 270].includes(requestedRotation)) throw new Error('Rotation must be 0°, 90°, 180°, or 270°.');
+        const nextRotation = requestedRotation;
+        const nextScreen = { ...publishedScreen, screenRotation: nextRotation };
+        if (!CmsServerModule?.savePublishedScreen) throw new Error('TV screen storage is unavailable in this app version.');
+        await CmsServerModule.savePublishedScreen(JSON.stringify(nextScreen));
+        setPublishedScreen(nextScreen);
+      } else if (type === 'screenSectionPrevious' || type === 'screenSectionNext') {
+        const sectionId = String(data.sectionId || '');
+        const section = publishedScreen?.sections?.find((item) => item.id === sectionId);
+        const items = Array.isArray(section?.items) && section.items.length
+          ? section.items
+          : ['image', 'video'].includes(section?.type) && section?.url
+            ? [{ type: section.type, url: section.url }]
+            : [];
+        if (!items.length) throw new Error('This section has no image or video playlist.');
+        const currentIndex = ((Number(sectionMediaIndexes[sectionId]) || 0) % items.length + items.length) % items.length;
+        const direction = type === 'screenSectionNext' ? 1 : -1;
+        const nextIndex = (currentIndex + direction + items.length) % items.length;
+        const nextIndexes = { ...sectionMediaIndexes, [sectionId]: nextIndex };
+        if (!CmsServerModule?.savePublishedScreen) throw new Error('TV screen storage is unavailable in this app version.');
+        await CmsServerModule.savePublishedScreen(JSON.stringify({ ...publishedScreen, sectionMediaIndexes: nextIndexes }));
+        setPublishedScreen((current) => current ? { ...current, sectionMediaIndexes: nextIndexes } : current);
+        setSectionMediaIndexes(nextIndexes);
+        if (items.length === 1 && items[0]?.type === 'video') {
+          setSectionVideoCycles((current) => ({ ...current, [sectionId]: (current[sectionId] || 0) + 1 }));
+        }
+      } else if (type === 'screenSectionDuration') {
+        const sectionId = String(data.sectionId || '');
+        const durationSeconds = Math.max(1, Math.min(3600, Math.floor(Number(data.seconds)) || 10));
+        if (!publishedScreen?.sections?.some((item) => item.id === sectionId)) throw new Error('That published section was not found. Publish the layout again.');
+        const nextScreen = { ...publishedScreen, sections: publishedScreen.sections.map((item) => item.id === sectionId ? { ...item, durationSeconds } : item) };
+        if (!CmsServerModule?.savePublishedScreen) throw new Error('TV screen storage is unavailable in this app version.');
+        await CmsServerModule.savePublishedScreen(JSON.stringify(nextScreen));
+        setPublishedScreen(nextScreen);
+      } else if (type === 'screenSectionSeek') {
+        const sectionId = String(data.sectionId || '');
+        const section = publishedScreen?.sections?.find((item) => item.id === sectionId);
+        const items = Array.isArray(section?.items) && section.items.length
+          ? section.items
+          : ['image', 'video'].includes(section?.type) && section?.url ? [{ type: section.type, url: section.url }] : [];
+        const index = ((Number(sectionMediaIndexes[sectionId]) || 0) % Math.max(items.length, 1) + Math.max(items.length, 1)) % Math.max(items.length, 1);
+        if (items[index]?.type !== 'video') throw new Error('Seek is available only while this section is playing a video.');
+        const videoView = sectionVideoViewsRef.current.get(sectionId);
+        const reactTag = videoView ? findNodeHandle(videoView) : null;
+        if (!reactTag) throw new Error('Section video player is not ready yet.');
+        const seekMs = Math.max(1000, Math.min(60000, Math.floor(Number(data.seconds) || 10) * 1000));
+        const commands = UIManager.getViewManagerConfig('AdsVideoView').Commands;
+        UIManager.dispatchViewManagerCommand(reactTag, data.direction === 'backward' ? commands.seekBackward : commands.seekForward, [seekMs]);
       } else if (type === 'screenShareStart') {
         // The CMS browser owns capture permission. Unlock the TV viewer so it
         // can display incoming live video while retaining playback state below.
@@ -1169,10 +1236,23 @@ function App() {
 
   if (publishedScreen) {
     const ticker = publishedScreen.ticker || {};
+    const tickerSize = Math.max(12, Math.min(72, Number(ticker.fontSize) || 28));
+    const tickerVisible = Boolean(ticker.enabled && String(ticker.text || '').trim());
+    const tickerHeight = tickerVisible ? Math.max(40, Math.ceil(tickerSize * 1.5)) : 0;
+    const contentHeight = Math.max(0, screenHeight - tickerHeight);
     return (
       <View style={styles.publishedStage}>
         {publishedScreen.sections.map((section) => {
-          const box = { position: 'absolute', left: `${section.x}%`, top: `${section.y}%`, width: `${section.width}%`, height: `${section.height}%`, overflow: 'hidden', backgroundColor: section.background || '#000' };
+          const sectionFrame = rotateSectionFrame(section, publishedScreen.screenRotation);
+          const box = {
+            position: 'absolute',
+            left: screenWidth * sectionFrame.x / 100,
+            top: (tickerVisible && ticker.position === 'top' ? tickerHeight : 0) + contentHeight * sectionFrame.y / 100,
+            width: screenWidth * sectionFrame.width / 100,
+            height: contentHeight * sectionFrame.height / 100,
+            overflow: 'hidden',
+            backgroundColor: section.background || '#000',
+          };
           const items = Array.isArray(section.items) && section.items.length
             ? section.items
             : ['image', 'video'].includes(section.type) && section.url
@@ -1180,12 +1260,30 @@ function App() {
               : [];
           const mediaIndex = items.length ? ((Number(sectionMediaIndexes[section.id]) || 0) % items.length + items.length) % items.length : 0;
           const currentMedia = items[mediaIndex];
+          const hasMedia = ['image', 'video'].includes(section.type) || (section.type === 'media' && currentMedia);
+          const sectionRotation = hasMedia ? ((Number(publishedScreen.screenRotation) || 0) % 360) : 0;
+          // The visible section frame has already been rotated above. For a
+          // quarter turn, give the media its pre-rotation (swapped) dimensions
+          // and center it in that frame. Rotating a same-sized child clips its
+          // corners on Android; 0/180 keep the frame's normal dimensions.
+          const quarterTurn = sectionRotation === 90 || sectionRotation === 270;
+          const frameWidth = screenWidth * sectionFrame.width / 100;
+          const frameHeight = contentHeight * sectionFrame.height / 100;
+          const sectionContentStyle = quarterTurn
+            ? {
+              position: 'absolute',
+              width: frameHeight,
+              height: frameWidth,
+              left: (frameWidth - frameHeight) / 2,
+              top: (frameHeight - frameWidth) / 2,
+            }
+            : styles.publishedMedia;
           let content = null;
           if (section.type === 'web' || section.type === 'youtube') content = <CmsWebPlayback key={`${publishedScreen.revision}-${section.id}`} playback={{ kind: section.type, url: section.url, videoId: section.videoId || '', rotation: 0 }} style={styles.publishedMedia} />;
           else if (section.type === 'image' || (section.type === 'media' && currentMedia?.type === 'image')) content = <Image source={{ uri: currentMedia?.url || section.url }} style={styles.publishedMedia} resizeMode={section.fit || 'stretch'} />;
-          else if (section.type === 'video' || (section.type === 'media' && currentMedia?.type === 'video')) content = <AdsVideoView key={`${publishedScreen.revision}-${section.id}-${mediaIndex}-${sectionVideoCycles[section.id] || 0}`} style={styles.publishedMedia} source={currentMedia?.url || section.url} muted={section.muted !== false} onAdComplete={() => { if (items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} onAdError={(event) => { recordPlaybackError(`Screen section ${section.id}`, event?.nativeEvent?.message || 'Video playback failed.'); if (section.type === 'media' && items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); else setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} />;
+          else if (section.type === 'video' || (section.type === 'media' && currentMedia?.type === 'video')) content = <AdsVideoView ref={(view) => { if (view) sectionVideoViewsRef.current.set(section.id, view); else sectionVideoViewsRef.current.delete(section.id); }} key={`${publishedScreen.revision}-${section.id}-${mediaIndex}-${sectionVideoCycles[section.id] || 0}`} style={styles.publishedMedia} source={currentMedia?.url || section.url} muted={section.muted !== false} onAdComplete={() => { if (items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} onAdError={(event) => { recordPlaybackError(`Screen section ${section.id}`, event?.nativeEvent?.message || 'Video playback failed.'); if (section.type === 'media' && items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); else setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} />;
           else if (section.type === 'share' && cmsScreenSessionId) content = <ScreenShareReceiver sessionId={cmsScreenSessionId} style={styles.publishedMedia} />;
-          return <View key={section.id || section.index} style={box}>{content}</View>;
+          return <View key={section.id || section.index} style={box}><View style={[sectionContentStyle, sectionRotation ? { transform: [{ rotate: `${sectionRotation}deg` }] } : null]}>{content}</View></View>;
         })}
         <ScreenTicker ticker={ticker} width={screenWidth} />
       </View>
@@ -1316,7 +1414,7 @@ function App() {
 const styles = StyleSheet.create({
   publishedStage: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   publishedMedia: { width: '100%', height: '100%' },
-  screenTicker: { position: 'absolute', left: 0, right: 0, minHeight: 40, justifyContent: 'center', paddingHorizontal: 16 },
+  screenTicker: { position: 'absolute', left: 0, right: 0, justifyContent: 'center', paddingHorizontal: 16, overflow: 'hidden' },
   splashRoot: { flex: 1, overflow: 'hidden', backgroundColor: '#040916', alignItems: 'center' },
   splashStar: { position: 'absolute', borderRadius: 4, shadowOffset: { width: 0, height: 0 } },
   splashCardStage: { position: 'absolute', left: 0, alignSelf: 'center' },

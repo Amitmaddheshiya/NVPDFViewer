@@ -727,7 +727,7 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("close|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose|publishScreen|screenStop|screenClearAndAds")) {
+        if (!type.matches("close|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose|publishScreen|screenStop|screenClearAndAds|screenRotate|screenSectionPrevious|screenSectionNext|screenSectionDuration|screenSectionSeek")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
         }
         JSONObject payload = body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload");
