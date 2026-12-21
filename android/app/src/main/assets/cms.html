@@ -189,6 +189,678 @@
       .storage-row button { min-height: 32px; padding: 4px 6px; font-size: 11px; }
     }
     @media (max-width: 380px) { .button-grid { grid-template-columns: 1fr 1fr; } }
+
+    /* Calm royal control-room theme and a single, predictable page flow. */
+    :root {
+      --bg: #090b13; --panel: #121521; --panel2: #191d2b; --line: #343044;
+      --text: #f5f1e8; --muted: #aaa5b2; --accent: #d6b56f; --accent2: #f2d891;
+      --good: #72c7a0; --warn: #e2b866; --bad: #ed7c87; --shadow: 0 18px 48px #02030a70;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f0e8; --panel: #fffdf8; --panel2: #f7f3eb; --line: #ded5c4;
+      --text: #24202a; --muted: #6d6873; --accent: #9a7635; --accent2: #b18b45;
+      --good: #25805e; --warn: #976b1c; --bad: #ad4652; --shadow: 0 16px 42px #43361d12;
+    }
+    body { background: radial-gradient(ellipse at 50% -24%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 44%), var(--bg); font-size: 14px; line-height: 1.5; }
+    .shell { width: min(100%, 1580px); margin: 0 auto; padding: clamp(14px, 2.6vw, 38px); }
+    #cms { display: flex; flex-direction: column; gap: clamp(14px, 1.7vw, 22px); align-items: stretch; }
+    #cms > * { order: initial; width: 100%; min-width: 0; margin: 0; }
+    #cms > .topbar { order: 0; }
+    #cms > #devicesPanel { order: 1; position: static; }
+    #cms > #playbackPanel { order: 2; }
+    #cms > section[aria-label="Published screen layout"] { order: 3; }
+    #cms > #screenSharePanel { order: 4; }
+    #cms > #workspace { order: 5; }
+    #cms > #message { order: 6; }
+    .topbar { min-height: 76px; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line)); border-radius: 20px; background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), var(--panel) 45%, color-mix(in srgb, #755da0 10%, var(--panel))); box-shadow: var(--shadow); }
+    .brand h1 { font-size: clamp(22px, 2vw, 30px); letter-spacing: -.045em; }
+    .brand p { padding: 3px 10px; font-size: 11px; }
+    .brand-caption { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+    .panel { padding: clamp(16px, 1.7vw, 26px); border-radius: 20px; border-color: color-mix(in srgb, var(--accent) 18%, var(--line)); background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 96%, var(--accent) 4%), var(--panel)); box-shadow: var(--shadow); }
+    .panel + .panel { margin-top: 0; }
+    .panel-heading { margin-bottom: 18px; align-items: center; }
+    .panel-heading h2 { font-size: clamp(17px, 1.35vw, 21px); letter-spacing: -.03em; }
+    .panel-heading p { max-width: 780px; margin-top: 5px; font-size: 13px; line-height: 1.55; }
+    #devicesTitle::before, #playbackPanel h2::before, #screenSharePanel h2::before, #cms > section[aria-label="Published screen layout"] h2::before { display: inline-grid; min-width: 54px; height: 23px; margin-right: 9px; padding: 0 7px; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: 999px; color: var(--accent2); font-size: 9px; letter-spacing: .09em; vertical-align: 2px; }
+    #devicesTitle::before { content: "STEP 01"; }
+    #cms > section[aria-label="Published screen layout"] h2::before { content: "STEP 02"; }
+    #screenSharePanel h2::before { content: "OPTIONAL"; min-width: 68px; }
+    #playbackPanel h2::before { content: "STATUS"; min-width: 54px; }
+    button { min-height: 42px; border-radius: 12px; border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--panel2) 88%, var(--accent) 12%), var(--panel2)); }
+    button:hover { border-color: var(--accent); box-shadow: 0 5px 20px color-mix(in srgb, var(--accent) 12%, transparent); }
+    button.primary { color: #251d0d; border-color: var(--accent); background: linear-gradient(135deg, var(--accent2), var(--accent)); box-shadow: 0 7px 22px color-mix(in srgb, var(--accent) 20%, transparent); }
+    input, select { min-height: 42px; border-radius: 11px; background-color: color-mix(in srgb, var(--bg) 70%, var(--panel)); }
+    #playbackPanel { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 8%, var(--panel)), var(--panel) 60%); }
+    .summary { gap: 10px; }
+    .summary-item { padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--panel2) 75%, transparent); }
+    .summary-item span { font-size: 10px; letter-spacing: .1em; }
+    .summary-item strong { margin-top: 5px; font-size: clamp(17px, 1.35vw, 22px); }
+    .device-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); max-height: 420px; gap: 11px; padding: 2px; }
+    .device-card { padding: 15px; border-radius: 15px; }
+    .device-card.selected { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+    .selection-bar { margin: 2px 0 13px; }
+    .workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .column { gap: 16px; }
+    .button-grid { gap: 10px; }
+    #screenLayoutPreview { max-width: none !important; min-height: clamp(190px, 28vw, 420px) !important; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)) !important; border-radius: 16px !important; background: radial-gradient(ellipse at center, #232235, #090a11 78%) !important; box-shadow: inset 0 0 36px #0008; }
+    .screen-layout-tile { border-color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 15%, #171724) !important; font-weight: 750; text-shadow: 0 2px 6px #000; }
+    .screen-layout-tile span { border-radius: 8px 0 0 0; color: #241d10; }
+    .screen-section-editor { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+    .screen-section-editor > strong { grid-column: 1 / -1; color: var(--accent2); font-size: 14px; }
+    .screen-section-editor > label { min-width: 0; margin: 0; color: var(--muted); font-size: 11px; }
+    .screen-section-editor > .screen-section-url-field { grid-column: span 3; }
+    .screen-section-editor > label input, .screen-section-editor > label select { margin-top: 5px; }
+    .screen-section-editor > .screen-section-media-field { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-x: auto; white-space: nowrap; }
+    .screen-section-media-field input[type="file"] { flex: 1 1 auto; min-width: 170px; margin: 0; }
+    .screen-section-media-actions { grid-column: 1 / -1; display: inline-flex; align-items: stretch; gap: 0; width: fit-content; max-width: 100%; overflow-x: auto; border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line)); border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, var(--panel2)); }
+    .screen-section-media-actions > button { flex: 0 0 auto; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 0; white-space: nowrap; font-size: 11px; }
+    .screen-section-media-actions > button + button { border-left: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); }
+    .screen-section-media-status { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0 10px; border-left: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); white-space: nowrap; font-size: 11px; }
+    .screen-section-editor > button { grid-column: 1 / -1; justify-self: start; }
+    .screen-section-editor > button:first-of-type { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+    #screenSections { grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); margin-top: 14px; }
+    .screen-layout-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .screen-layout-controls label { display: grid; min-width: min(100%, 155px); flex: 1 1 155px; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    .screen-layout-controls .check-control { display: flex; align-items: center; min-width: auto; }
+    .screen-layout-controls input[type="color"] { min-height: 42px; padding: 4px; }
+    .screen-layout-controls input[type="checkbox"] { flex: 0 0 19px; }
+    #screenPublishStatus { min-width: min(100%, 230px); flex: 1 1 230px; margin: 0; }
+    #screenSharePanel { padding: clamp(16px, 1.7vw, 26px); }
+    .screen-share-actions { gap: 10px; }
+    #screenShareStatus { flex: 1 1 220px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+    .field-note { line-height: 1.55; }
+    .status-strip { min-height: 30px; padding: 5px 2px; }
+    .storage-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; }
+      .screen-section-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .screen-section-editor > .screen-section-url-field { grid-column: 1 / -1; }
+    }
+    @media (max-width: 640px) {
+      .shell { padding: 12px; }
+      #cms { gap: 12px; }
+      .topbar { min-height: 0; padding: 13px; border-radius: 16px; }
+      .topbar .brand { flex-basis: 100%; }
+      .topbar .brand p { max-width: calc(100vw - 46px); }
+      .topbar button { flex: 1; }
+      .topbar .icon-button { flex: 0 0 42px; }
+      .panel { padding: 15px; border-radius: 16px; }
+      .panel-heading { flex-direction: column; align-items: stretch; gap: 9px; margin-bottom: 14px; }
+      .panel-heading .toolbar { width: 100%; }
+      .panel-heading .toolbar button { flex: 1 1 auto; }
+      .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .device-grid { max-height: 48vh; grid-template-columns: 1fr; }
+      .workspace { gap: 12px; }
+      .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .field-row { grid-template-columns: 1fr; }
+      .screen-section-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+      #screenLayoutPreview { min-height: 190px !important; }
+      .storage-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px; }
+      .storage-row button:last-child { grid-column: 2 / -1; }
+      .storage-size { display: none; }
+      .preview-overlay { padding: 8px; }
+      .preview-dialog { padding: 9px; }
+      .preview-dialog-head { align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 380px) {
+      .shell { padding: 8px; }
+      .panel { padding: 12px; }
+      .screen-section-editor { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .screen-section-editor > .screen-section-url-field { grid-column: 1 / -1; }
+      .button-grid { grid-template-columns: 1fr 1fr; }
+      .summary-item { padding: 9px; }
+    }
+
+    /* Desktop CMS: compact dashboard cards across three or four columns. */
+    @media (min-width: 761px) {
+      .shell { width: min(100%, 1720px); padding: 18px 22px; }
+      #cms { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
+      #cms > .topbar { grid-column: 1 / -1; }
+      #cms > #devicesPanel { grid-column: span 4; }
+      #cms > #playbackPanel { grid-column: span 8; }
+      #cms > section[aria-label="Published screen layout"] { grid-column: span 8; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); gap: 10px 14px; align-content: start; }
+      #cms > #screenSharePanel { grid-column: span 4; align-self: start; }
+      #cms > #workspace { grid-column: 1 / -1; }
+      #cms > #message { grid-column: 1 / -1; }
+      .panel { padding: 14px; border-radius: 14px; }
+      .panel-heading { margin-bottom: 11px; gap: 9px; }
+      .panel-heading h2 { font-size: 16px; }
+      .panel-heading p { font-size: 11px; line-height: 1.4; }
+      button { min-height: 34px; padding: 5px 9px; border-radius: 9px; font-size: 12px; }
+      input, select { min-height: 35px; padding: 5px 8px; border-radius: 9px; font-size: 12px; }
+      .toolbar { gap: 6px; }
+      .toolbar button { min-height: 33px; padding: 5px 8px; }
+      .device-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 270px; gap: 7px; }
+      .device-card { padding: 10px; border-radius: 11px; }
+      .summary { gap: 7px; }
+      .summary-item { padding: 8px 10px; border-radius: 10px; }
+      .workspace { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+      .workspace > .column { display: contents; }
+      .workspace > .column > .panel { min-width: 0; padding: 13px; }
+      .workspace > .column > .panel { grid-column: span 1; }
+      .workspace .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+      .workspace .field-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 8px; }
+      #cms > section[aria-label="Published screen layout"] > .panel-heading,
+      #cms > section[aria-label="Published screen layout"] > .toolbar,
+      #cms > section[aria-label="Published screen layout"] > .screen-layout-controls,
+      #cms > section[aria-label="Published screen layout"] > .field-note { grid-column: 1 / -1; }
+      #cms > section[aria-label="Published screen layout"] > #screenLayoutPreview { grid-column: 1; grid-row: 3; align-self: start; min-height: 220px !important; }
+      #cms > section[aria-label="Published screen layout"] > #screenSections { grid-column: 2; grid-row: 3; grid-template-columns: 1fr; margin: 0; max-height: 390px; overflow: auto; }
+      .screen-section-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 9px; }
+      .screen-section-editor > .screen-section-url-field { grid-column: 1 / -1; }
+      .screen-section-editor > label { font-size: 10px; }
+      .screen-section-editor > label input, .screen-section-editor > label select { margin-top: 3px; }
+      .screen-layout-controls { gap: 7px; margin-top: 4px; }
+      .screen-layout-controls label { min-width: 110px; flex-basis: 130px; font-size: 10px; }
+    }
+    @media (min-width: 761px) and (max-width: 1199px) {
+      .workspace { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      #devicesPanel .device-grid { grid-template-columns: 1fr; }
+      .workspace > .column > .panel:nth-child(n) { grid-column: span 1; }
+      .workspace > .column:nth-child(2) > .panel { grid-column: span 1; }
+      #cms > section[aria-label="Published screen layout"] { grid-column: span 7; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 0; }
+      #cms > #screenSharePanel { grid-column: span 5; }
+      #cms > section[aria-label="Published screen layout"] > #screenLayoutPreview { grid-column: 1; grid-row: 3; }
+      #cms > section[aria-label="Published screen layout"] > #screenSections { grid-column: 2; grid-row: 3; grid-template-columns: 1fr; max-height: none; margin: 0; overflow-y: auto; }
+      .screen-section-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      #cms { display: flex; flex-direction: column; gap: 12px; }
+      #cms > * { width: 100%; }
+      #cms > #devicesPanel, #cms > #playbackPanel, #cms > section[aria-label="Published screen layout"], #cms > #screenSharePanel, #cms > #workspace, #cms > #message { grid-column: auto; }
+      #cms > section[aria-label="Published screen layout"] { display: block; }
+      #cms > section[aria-label="Published screen layout"] > #screenSections { max-height: none; overflow: visible; margin-top: 10px; }
+      .workspace { display: grid; grid-template-columns: 1fr; }
+      .workspace > .column { display: grid; }
+      .workspace > .column > .panel { grid-column: auto !important; }
+      #screenLayoutPreview { min-height: 180px !important; }
+    }
+    /* Requested PC layout: compact header, left TV rail, right operations area, footer tools. */
+    @media (min-width: 761px) {
+      #cms { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
+      #cms > .topbar { grid-column: 1 / -1; grid-row: 1; }
+      #cms > #playbackPanel { grid-column: 1 / -1; grid-row: 2; }
+      #cms > #screenSharePanel { grid-column: 1 / span 3; grid-row: 3; }
+      #cms > #devicesPanel { grid-column: 1 / span 3; grid-row: 4; }
+      #cms > #workspace { display: contents; }
+      #cms > #workspace > .column { display: contents; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(1) { grid-column: 4 / span 3; grid-row: 3 / span 2; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(2) { grid-column: 7 / span 3; grid-row: 3; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(3) { grid-column: 10 / span 3; grid-row: 3; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(1) { grid-column: 7 / span 3; grid-row: 4; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(2) { grid-column: 10 / span 3; grid-row: 4; }
+      #cms > section[aria-label="Published screen layout"] { grid-column: 1 / -1; grid-row: 5; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: 10px 14px; align-content: start; }
+      #cms > section[aria-label="Published screen layout"] > .panel-heading,
+      #cms > section[aria-label="Published screen layout"] > .toolbar,
+      #cms > section[aria-label="Published screen layout"] > .screen-layout-controls,
+      #cms > section[aria-label="Published screen layout"] > .field-note { grid-column: 1 / -1; }
+      #cms > section[aria-label="Published screen layout"] > #screenLayoutPreview { grid-column: 1; grid-row: 3; min-height: 230px !important; }
+      #cms > section[aria-label="Published screen layout"] > #screenSections { grid-column: 2; grid-row: 3; grid-template-columns: 1fr; max-height: 390px; margin: 0; overflow: auto; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(1) { grid-column: 1 / span 7; grid-row: 6; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(2) { grid-column: 8 / span 5; grid-row: 6; }
+      #cms > #message { grid-column: 1 / -1; grid-row: 7; }
+      #devicesPanel .device-grid { grid-template-columns: 1fr; max-height: 360px; }
+      #devicesPanel .panel-heading { display: block; }
+      #devicesPanel .panel-heading .toolbar { display: grid; grid-template-columns: 1fr; }
+      #devicesPanel .panel-heading .toolbar button { width: 100%; }
+      .workspace .panel-heading { min-height: 52px; }
+    }
+    @media (min-width: 761px) and (max-width: 1100px) {
+      #cms { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+      #cms > #screenSharePanel, #cms > #devicesPanel { grid-column: 1 / span 3; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(1) { grid-column: 4 / span 3; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(2) { grid-column: 7 / span 4; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(3) { grid-column: 7 / span 4; grid-row: 4; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(1) { grid-column: 1 / span 5; grid-row: 6; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(2) { grid-column: 6 / span 5; grid-row: 6; }
+      #cms > section[aria-label="Published screen layout"] { grid-template-columns: minmax(0, 1fr); }
+      #cms > section[aria-label="Published screen layout"] > #screenLayoutPreview,
+      #cms > section[aria-label="Published screen layout"] > #screenSections { grid-column: 1; grid-row: auto; }
+      #cms > section[aria-label="Published screen layout"] > #screenSections { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 330px; }
+    }
+    @media (max-width: 760px) {
+      #cms > #workspace { display: grid; }
+      #cms > #workspace > .column { display: grid; }
+    }
+    /* Final PC composition: two header cards, left TV rail, center designer, right controls, bottom tools. */
+    @media (min-width: 761px) {
+      #cms { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 10px; row-gap: 8px; align-items: start; }
+      #cms > .topbar { grid-column: 1 / span 4; grid-row: 1; min-height: 66px; }
+      #cms > #playbackPanel { grid-column: 5 / span 8; grid-row: 1; }
+      #cms > #screenSharePanel { grid-column: 1 / span 3; grid-row: 2; }
+      #cms > #devicesPanel { grid-column: 1 / span 3; grid-row: 3; }
+      #cms > #workspace { display: contents; }
+      #cms > #workspace > .column { display: contents; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(1) { grid-column: 4 / span 5; grid-row: 3; align-self: start; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(2) { grid-column: 9 / span 4; grid-row: 4; }
+      #cms > section[aria-label="Published screen layout"] { grid-column: 4 / span 9; grid-row: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 0; min-width: 0; align-content: start; align-self: start; }
+      #cms > section[aria-label="Published screen layout"] > .panel-heading,
+      #cms > section[aria-label="Published screen layout"] > .toolbar,
+      #cms > section[aria-label="Published screen layout"] > .screen-layout-controls,
+      #cms > section[aria-label="Published screen layout"] > .field-note { grid-column: 1 / -1; }
+      #cms > section[aria-label="Published screen layout"] .panel-heading { margin: 0; }
+      #cms > section[aria-label="Published screen layout"] .toolbar { gap: 6px; }
+      #screenLayoutPreview { grid-column: 1; grid-row: 3; width: 100% !important; max-width: none !important; height: auto; aspect-ratio: 16 / 9; min-height: 0 !important; align-self: start; }
+      #screenSections { grid-column: 2; grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 100%; gap: 0; max-height: none; min-height: 0; margin: 0; overflow-y: auto; scroll-snap-type: y mandatory; }
+      #screenSections { box-sizing: border-box; padding: 4px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--panel2) 72%, transparent); }
+      .screen-section-editor { box-sizing: border-box; height: 100%; min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; padding: 8px; overflow-y: auto; align-content: space-between; scroll-snap-align: start; scroll-snap-stop: always; }
+      .screen-section-editor > strong { font-size: 12px; }
+      .screen-section-editor > .screen-section-url-field { grid-column: 1 / -1; }
+      .screen-section-editor > label { font-size: 10px; }
+      .screen-section-editor > label input, .screen-section-editor > label select { min-height: 31px; margin-top: 2px; padding: 4px 6px; font-size: 11px; }
+      .screen-section-editor > button { min-height: 30px; }
+      .screen-layout-controls { display: grid; grid-template-columns: minmax(90px, .12fr) minmax(0, 1fr); align-items: end; gap: 8px; margin: 0; min-width: 0; }
+      .screen-layout-controls > .check-control { min-width: 0; font-size: 11px; }
+      #screenTickerSettings { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.8fr) repeat(7, minmax(0, 1fr)); align-items: end; gap: 6px; width: 100%; min-width: 0; }
+      #screenTickerSettings > label:nth-child(2) { grid-column: span 2; }
+      #screenTickerSettings label { min-width: 0; gap: 3px; font-size: 10px; line-height: 1.2; }
+      #screenTickerSettings input, #screenTickerSettings select { width: 100%; min-width: 0; min-height: 33px; margin: 0; padding: 4px 6px; font-size: 10px; }
+      #screenTickerSettings input[type="color"] { min-height: 33px; padding: 2px; }
+      #screenTickerSettings .check-control { display: flex; min-width: 0; align-items: center; gap: 4px; white-space: normal; }
+      #screenPublishStatus { flex: 1 1 150px; min-width: 150px; font-size: 10px; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(1) { grid-column: 9 / span 4; grid-row: 3; align-self: start; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(2) { grid-column: 8 / span 5; grid-row: 4; align-self: start; }
+      #cms > #message { grid-column: 1 / -1; grid-row: 6; }
+      .panel { padding: 11px; border-radius: 12px; }
+      .panel-heading { gap: 7px; margin-bottom: 8px; }
+      .panel-heading h2 { font-size: 14px; }
+      .panel-heading p { font-size: 10px; line-height: 1.35; }
+      button { min-height: 31px; padding: 4px 7px; border-radius: 8px; font-size: 11px; }
+      input, select { min-height: 32px; padding: 4px 7px; border-radius: 8px; font-size: 11px; }
+      .toolbar { gap: 5px; }
+      .toolbar button { min-height: 30px; padding: 4px 7px; font-size: 10px; }
+      #devicesPanel .panel-heading { display: block; }
+      #devicesPanel .panel-heading .toolbar { display: grid; grid-template-columns: 1fr; margin-top: 8px; }
+      #devicesPanel .panel-heading .toolbar button { width: 100%; }
+      #deviceList { grid-template-columns: 1fr; max-height: 300px; gap: 6px; }
+      .device-picker { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+      .device-picker .panel-heading { display: block; margin-bottom: 6px; }
+      .device-picker .panel-heading h2 { font-size: 13px; }
+      .device-picker .panel-heading p { margin-top: 3px; }
+      .device-picker .panel-heading .toolbar { display: grid; grid-template-columns: 1fr; margin-top: 7px; }
+      .device-picker .panel-heading .toolbar button { width: 100%; }
+      .device-picker .selection-bar { margin: 5px 0; }
+      .device-picker .device-grid { grid-template-columns: 1fr; max-height: 240px; }
+      .health-subsection { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); }
+      .health-subsection .panel-heading { display: block; margin-bottom: 6px; }
+      .health-subsection .panel-heading h2 { color: var(--accent2); font-size: 13px; }
+      .health-subsection .panel-heading p { margin-top: 3px; font-size: 10px; }
+      .health-subsection .health-device-list { max-height: 220px; }
+      .device-card { padding: 8px; border-radius: 9px; }
+      .device-status { margin-top: 5px; }
+      .device-actions { flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+      #cms > #screenSharePanel { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+      #cms > #devicesPanel { transform: translateY(-10px); border-top-left-radius: 0; border-top-right-radius: 0; }
+      .device-actions button { min-height: 28px; padding: 3px 6px; font-size: 10px; }
+      .selection-bar { gap: 5px; margin: 6px 0; font-size: 10px; }
+      .summary { gap: 6px; }
+      .summary-item { padding: 7px 9px; border-radius: 9px; }
+      .summary-item span { font-size: 9px; }
+      .summary-item strong { margin-top: 3px; font-size: 15px; }
+      .screen-share-actions { gap: 5px; }
+      .screen-share-actions button { min-height: 30px; padding: 4px 7px; font-size: 10px; }
+      #screenShareStatus { flex-basis: 100%; padding: 6px 7px; font-size: 10px; }
+      .workspace { display: contents; }
+      .workspace > .column { display: contents; }
+      .workspace > .column > .panel { min-width: 0; padding: 11px; }
+      .ads-web-controls { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+      .ads-web-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; }
+      .ads-web-heading h3 { margin: 0; color: var(--accent2); font-size: 12px; }
+      .ads-web-heading span { color: var(--muted); font-size: 10px; }
+      .workspace .panel-heading { min-height: 0; }
+      .library-subsection { margin-top: 11px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); }
+      .library-subsection .panel-heading { margin-bottom: 7px; }
+      .library-subsection .panel-heading h2 { color: var(--accent2); font-size: 13px; }
+      .library-subsection .panel-heading p { font-size: 10px; }
+      .library-subsection .button-grid { margin-top: 7px !important; }
+      .library-subsection > .field-note { font-size: 10px; }
+      .storage-subsection { margin-top: 11px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); }
+      .storage-subsection .panel-heading { margin-bottom: 7px; }
+      .storage-subsection .panel-heading h2 { color: var(--accent2); font-size: 13px; }
+      .storage-subsection .panel-heading p { font-size: 10px; }
+      .storage-subsection .storage-device-card { padding: 8px; }
+      .storage-subsection .storage-list { max-height: 220px; }
+      .workspace .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+      .workspace .field-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px; margin-top: 7px; }
+      .workspace .field-note { font-size: 10px; }
+      #cms > #workspace > .column:nth-child(2) > .panel .storage-list { max-height: 235px; }
+    }
+    @media (min-width: 761px) and (max-width: 1100px) {
+      #cms { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+      #cms > .topbar { grid-column: 1 / span 4; }
+      #cms > #playbackPanel { grid-column: 5 / span 6; }
+      #cms > #screenSharePanel { grid-column: 1 / span 3; }
+      #cms > #devicesPanel { grid-column: 1 / span 3; }
+      #cms > section[aria-label="Published screen layout"] { grid-column: 4 / span 7; grid-row: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 0; align-self: start; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(1) { grid-column: 4 / span 4; grid-row: 3; align-self: start; }
+      #cms > #workspace > .column:nth-child(1) > .panel:nth-child(2) { grid-column: 8 / span 3; grid-row: 4; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(1) { grid-column: 8 / span 3; grid-row: 3; align-self: start; }
+      #cms > #workspace > .column:nth-child(2) > .panel:nth-child(2) { grid-column: 7 / span 4; grid-row: 4; align-self: start; }
+      #screenLayoutPreview { min-height: 145px !important; }
+      #screenSections { max-height: none; }
+    }
+    @media (max-width: 760px) {
+      #cms { display: flex; flex-direction: column; gap: 12px; }
+      #cms > * { width: 100%; }
+      #cms > .topbar, #cms > #playbackPanel, #cms > #screenSharePanel, #cms > #devicesPanel,
+      #cms > section[aria-label="Published screen layout"], #cms > #workspace, #cms > #message { grid-column: auto; grid-row: auto; }
+      #cms > #workspace { display: grid; }
+      #cms > #workspace > .column { display: grid; }
+      #cms > section[aria-label="Published screen layout"] { display: block; }
+      .workspace { display: grid; grid-template-columns: 1fr; }
+      .workspace > .column { display: grid; }
+      .workspace > .column > .panel { grid-column: auto !important; }
+    }
+    /* Keep the designer and playback cards in their own vertical flow. */
+    .cms-main-workspace { min-width: 0; }
+    .cms-sidebar { min-width: 0; }
+    @media (min-width: 761px) {
+      #cms > #cmsSidebar {
+        grid-column: 1 / span 3;
+        grid-row: 2;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        align-self: start;
+      }
+      #cmsSidebar > .panel,
+      #cmsSidebar > #screenSharePanel,
+      #cmsSidebar > #devicesPanel,
+      #cmsSidebar > #healthPanel {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        transform: none;
+        border-radius: 12px;
+      }
+      #cmsSidebar > #devicesPanel { padding-top: 11px; }
+      #cms > #cmsMainWorkspace {
+        grid-column: 4 / span 9;
+        grid-row: 2;
+        display: grid;
+        grid-template-columns: repeat(9, minmax(0, 1fr));
+        column-gap: 10px;
+        row-gap: 8px;
+        align-content: start;
+        align-self: start;
+        min-width: 0;
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px 8px;
+        align-content: start;
+        min-width: 0;
+        margin: 0;
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .panel-heading,
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .toolbar,
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .screen-layout-controls,
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .field-note { grid-column: 1 / -1; }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] .panel-heading { margin: 0; }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] .toolbar { gap: 6px; }
+      #cmsMainWorkspace > #adsPlaybackPanel {
+        grid-column: 1 / span 5;
+        grid-row: 2;
+        align-self: start;
+        margin: 0;
+      }
+      #cmsMainWorkspace > #storagePanel {
+        grid-column: 6 / span 4;
+        grid-row: 2;
+        align-self: start;
+        margin: 0;
+      }
+      #screenSections .screen-section-editor > .screen-section-media-field {
+        grid-column: 1;
+        min-width: 0;
+        gap: 5px;
+        white-space: normal;
+      }
+      #screenSections .screen-section-media-field input[type="file"] {
+        flex: 1 1 0;
+        min-width: 0;
+        width: 100%;
+      }
+      #screenSections .screen-section-editor > .screen-section-media-actions {
+        grid-column: 2;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+      }
+      #screenSections .screen-section-media-actions > button {
+        min-width: 0;
+        padding-right: 5px;
+        padding-left: 5px;
+        font-size: 9px;
+        white-space: normal;
+      }
+      #screenSections .screen-section-media-actions > button:first-child { flex: 1 1 0; }
+      #screenSections .screen-section-media-actions > button:nth-child(2) { flex: 0 1 70px; }
+      #screenSections .screen-section-media-actions > .screen-section-media-status { padding-right: 5px; padding-left: 5px; font-size: 9px; }
+    }
+    @media (min-width: 761px) and (max-width: 1199px) {
+      #cms > #cmsSidebar { grid-column: 1 / span 3; }
+      #cms > #cmsMainWorkspace {
+        grid-column: 4 / span 7;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+      }
+      #cmsMainWorkspace > #adsPlaybackPanel { grid-column: 1 / span 4; }
+      #cmsMainWorkspace > #storagePanel { grid-column: 5 / span 3; }
+    }
+    @media (max-width: 760px) {
+      #cms > #cmsSidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+      }
+      #cmsSidebar > .panel,
+      #cmsSidebar > #screenSharePanel,
+      #cmsSidebar > #devicesPanel,
+      #cmsSidebar > #healthPanel {
+        width: 100%;
+        margin: 0;
+        transform: none;
+        border-radius: 16px;
+      }
+      #cms > #cmsMainWorkspace {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+        width: 100%;
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"],
+      #cmsMainWorkspace > #adsPlaybackPanel,
+      #cmsMainWorkspace > #storagePanel {
+        grid-column: 1;
+        grid-row: auto;
+        margin: 0;
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] { display: block; }
+    }
+    /* Reflow the wide desktop rail before its cards become cramped. */
+    @media (min-width: 761px) and (max-width: 1439px) {
+      #cms {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        column-gap: 10px;
+        row-gap: 10px;
+        align-items: start;
+      }
+      #cms > .topbar { grid-column: 1 / span 4; grid-row: 1; }
+      #cms > #playbackPanel { grid-column: 5 / span 8; grid-row: 1; }
+      #cms > #cmsSidebar {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        align-items: start;
+      }
+      #cms > #cmsMainWorkspace {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        column-gap: 10px;
+        row-gap: 10px;
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        gap: 10px 8px;
+      }
+      #cmsMainWorkspace > #adsPlaybackPanel { grid-column: 1 / span 6; grid-row: 2; }
+      #cmsMainWorkspace > #storagePanel { grid-column: 7 / span 6; grid-row: 2; }
+      #cmsSidebar #deviceList { grid-template-columns: 1fr; max-height: 280px; }
+    }
+    @media (min-width: 761px) and (max-width: 1199px) {
+      #cms > #cmsSidebar { grid-template-columns: 1fr; }
+    }
+    @media (min-width: 761px) and (max-width: 1100px) {
+      #cms > .topbar {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        min-height: 66px;
+        flex-wrap: nowrap;
+        padding: 12px 14px;
+        border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+        border-radius: 14px;
+      }
+      #cms > #playbackPanel { grid-column: 1 / -1; grid-row: 2; }
+      #cms > #cmsSidebar { grid-row: 3; }
+      #cms > #cmsMainWorkspace { grid-row: 4; }
+      .topbar .brand { flex: 1 1 auto; min-width: 0; }
+      .topbar #logoutButton { flex: 0 0 auto; }
+      .topbar .icon-button { flex: 0 0 38px; width: 38px; min-width: 38px; min-height: 38px; }
+      #playbackPanel .summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #screenLayoutPreview {
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        aspect-ratio: 16 / 9;
+      }
+      #screenSections {
+        box-sizing: border-box;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-rows: 100%;
+        width: 100%;
+        height: clamp(280px, 48vh, 420px);
+        max-height: none;
+        min-height: 0;
+        margin: 0;
+        padding: 4px;
+        border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--panel2) 72%, transparent);
+        overflow-x: hidden;
+        overflow-y: auto;
+        scroll-snap-type: y mandatory;
+        overscroll-behavior-y: contain;
+      }
+      #screenSections .screen-section-editor {
+        box-sizing: border-box;
+        height: 100%;
+        min-height: 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-content: space-between;
+        overflow-y: auto;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+      }
+      #screenSections .screen-section-editor > .screen-section-url-field,
+      #screenSections .screen-section-editor > .screen-section-media-field,
+      #screenSections .screen-section-editor > .screen-section-media-actions,
+      #screenSections .screen-section-editor > button { grid-column: 1 / -1; }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .screen-layout-controls {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        width: 100%;
+        margin: 0;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--panel2);
+      }
+      #cmsMainWorkspace > section[aria-label="Published screen layout"] > .screen-layout-controls > .check-control {
+        min-height: 32px;
+        font-size: 12px;
+      }
+      #screenTickerSettings {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+        margin: 0;
+      }
+      #screenTickerSettings > label { min-width: 0; font-size: 11px; }
+      #screenTickerSettings > label:nth-child(2) { grid-column: 1 / -1; }
+      #screenTickerSettings input,
+      #screenTickerSettings select { width: 100%; min-width: 0; min-height: 38px; }
+      #screenTickerSettings input[type="color"] { min-height: 38px; }
+      #screenTickerSettings .check-control { display: flex; min-width: 0; }
+    }
+    /* Stronger color cues between the tools grouped inside shared cards. */
+    .device-picker { border-top: 2px solid #a98fe8; }
+    .device-picker #devicesTitle::before { border-color: #a98fe8; color: #c7b4ff; }
+    .health-subsection { border-top: 2px solid #70c6a1; }
+    .health-subsection .panel-heading h2 { color: #8bddb8; }
+    .ads-web-controls { border-top: 2px solid #d6b56f; }
+    .ads-web-heading h3 { color: #f2d891; }
+    .library-subsection { border-top: 2px solid #a98fe8; }
+    .library-subsection .panel-heading h2 { color: #c7b4ff; }
+    .storage-subsection { border-top: 2px solid #58b8c5; }
+    .storage-subsection .panel-heading h2 { color: #86dbe4; }
+    #screenSections + .screen-layout-controls { margin-top: 0; padding-top: 0; border-top: 0; }
+    .toast {
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      bottom: auto;
+      z-index: 9999;
+      width: min(440px, calc(100vw - 28px));
+      color: #123d69;
+      background: #edf6ff;
+      border: 1px solid #4c91d1;
+      box-shadow: 0 12px 32px #0005;
+    }
+    .toast.error {
+      color: #7e202b;
+      background: #fff0f1;
+      border-color: #d85b68;
+    }
+    .ticker-settings-heading { grid-column: 1 / -1; margin: 0; color: var(--accent2); font-size: 13px; font-weight: 750; line-height: 1.2; }
+    .panel-heading h2,
+    .ticker-settings-heading,
+    .ads-web-heading h3 {
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      max-width: 100%;
+      width: fit-content;
+      padding: 5px 10px;
+      border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--line));
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      color: #164f9b;
+      background: linear-gradient(110deg, #ffffff 0%, #f4f8ff 100%);
+      box-shadow: inset 0 1px 0 #fff, 0 2px 7px #0003;
+      text-shadow: none;
+    }
+    .panel-heading h2 { margin: 0; }
+    .ads-web-heading h3 { padding: 4px 8px; }
   </style>
 </head>
 <body>
@@ -230,7 +902,7 @@
 
   <main id="cms" class="shell hidden">
     <header class="topbar">
-      <div class="brand"><h1>NV TV Control</h1><p id="host"></p></div>
+      <div class="brand"><h1>NV TV Control</h1><p id="host"></p><span class="brand-caption">Your displays, media and schedule in one place</span></div>
       <button id="logoutButton" type="button">Logout</button>
       <button id="reloadButton" class="icon-button" type="button" title="Restart this TV app" aria-label="Restart this TV app">↻</button>
       <button id="themeToggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme">☼</button>
@@ -238,7 +910,7 @@
 
     <section id="devicesPanel" class="panel" aria-labelledby="devicesTitle">
       <div class="panel-heading">
-        <div><h2 id="devicesTitle">TVs on this network</h2><p>Connect to a TV to control it. Select one or more connected TVs below.</p></div>
+        <div><h2 id="devicesTitle">Choose the TVs to update</h2><p>Tick one or more connected TVs. Every action below will apply to the selected TVs.</p></div>
         <div class="toolbar"><button id="refreshDevicesButton" type="button">Refresh list</button><button id="selectAllButton" type="button">Select all connected</button><button id="clearSelectionButton" type="button">Clear selection</button></div>
       </div>
       <div class="selection-bar"><span id="selectionCount" class="selection-count">Loading devices…</span><span id="discoveryNote" class="muted"></span></div>
@@ -246,17 +918,17 @@
     </section>
 
     <section id="playbackPanel" class="panel" aria-label="Selected TV status">
-      <div class="panel-heading"><div><h2>Playback status</h2><p>Each connected TV reports its own current state.</p></div></div>
+      <div class="panel-heading"><div><h2>TV status at a glance</h2><p>See which screens are playing and what each TV last received.</p></div></div>
       <div class="summary">
         <div class="summary-item"><span>Selected TVs</span><strong id="summarySelected">0</strong></div>
         <div class="summary-item"><span>Playing</span><strong id="summaryPlaying">0</strong></div>
-        <div class="summary-item"><span>PDF / Ads</span><strong id="summaryMedia">—</strong></div>
+        <div class="summary-item"><span>Ads playing</span><strong id="summaryMedia">—</strong></div>
         <div class="summary-item"><span>Last action</span><strong id="summaryAction">None</strong></div>
       </div>
     </section>
 
     <section id="screenSharePanel" class="panel" aria-label="Computer or phone screen sharing">
-      <div class="panel-heading"><div><h2>Screen sharing</h2><p>Mirror this computer or Android phone to the selected TVs.</p></div></div>
+      <div class="panel-heading"><div><h2>Share a live screen</h2><p>Optional: show this computer or Android phone live on the selected TVs.</p></div></div>
       <div class="screen-share-actions">
         <button id="startScreenShareButton" class="primary" type="button">Share PC screen</button>
         <button id="startMobileScreenShareButton" class="primary hidden" type="button">Share phone screen</button>
@@ -266,9 +938,30 @@
       <a id="mobileShareAppLink" class="field-note hidden" href="#">Open NVPDF phone sharing</a>
     </section>
 
+    <section class="panel" aria-label="Published screen layout">
+      <div class="panel-heading"><div><h2>Design your TV screen</h2><p>Drag a tile to move it. Drag its lower corner to resize it. Choose what each section shows, then publish the finished screen.</p></div></div>
+      <div class="toolbar"><button id="addScreenSection" type="button">Add section</button><button id="publishScreenButton" class="primary" type="button">Publish screen</button><button id="screenModeToggle" type="button">Start screen</button><button id="clearPublishAdsButton" class="danger" type="button">Clear publish + play Ads</button><span id="screenPublishStatus" class="field-note">No layout changes published in this editor yet.</span></div>
+      <div id="screenLayoutPreview" aria-label="Draggable layout preview" style="position:relative;width:100%;max-width:900px;aspect-ratio:16/9;min-height:180px;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#080d18;touch-action:none"></div>
+      <div id="screenSections" class="button-grid"></div>
+      <div class="screen-layout-controls">
+        <h3 class="ticker-settings-heading">Ticker settings</h3>
+        <label class="check-control"><input id="screenTickerEnabled" type="checkbox"> Show ticker</label>
+        <div id="screenTickerSettings" class="screen-layout-controls hidden">
+        <label>Position<select id="screenTickerPosition" aria-label="Ticker position"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+        <label>Message<input id="screenTickerText" type="text" maxlength="500" placeholder="Type your message" aria-label="Ticker message"></label>
+        <label>Text size (12–72)<input id="screenTickerSize" type="number" min="12" max="72" value="28" aria-label="Ticker font size"></label>
+        <label>Scroll time in seconds<input id="screenTickerSpeed" type="number" min="6" max="60" value="18" aria-label="Ticker travel time in seconds"></label>
+        <label>Text color<input id="screenTickerColor" type="color" value="#ffffff" aria-label="Ticker text color"></label>
+        <label>Background color<input id="screenTickerBackground" type="color" value="#111111" aria-label="Ticker background color"></label>
+        <label class="check-control"><input id="screenTickerStopped" type="checkbox"> Stop animation (static)</label>
+        <label class="check-control"><input id="screenTickerBold" type="checkbox"> Bold text</label>
+        </div>
+      </div>
+    </section>
+
     <div id="workspace" class="workspace">
       <div class="column">
-        <section class="panel">
+        <section id="adsPlaybackPanel" class="panel">
           <div class="panel-heading"><div><h2>Ads playback</h2><p>USB Ads are preferred when present. CMS uploads copy to every selected TV.</p></div><span id="adsStatus" class="badge offline">Stopped</span></div>
           <div class="button-grid">
             <button data-command="adsScan">Scan Ads</button><button data-command="adsStart" class="primary">Start loop</button>
@@ -283,45 +976,15 @@
           <div id="adsProgressText" class="field-note"></div>
         </section>
 
-        <section class="panel" aria-label="Web and YouTube playback">
-          <div class="panel-heading"><div><h2>Web / YouTube</h2><p>Open a website or YouTube video full-screen on the selected TVs.</p></div></div>
-          <label class="web-playback-label" for="webPlaybackUrl">Website link</label>
-          <div class="field-row">
-            <input id="webPlaybackUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-label="Website link to play on selected TVs">
-            <button id="playWebButton" class="primary" type="button">Play website</button>
-          </div>
-          <label class="web-playback-label" for="youtubePlaybackUrl">YouTube video link</label>
-          <div class="field-row">
-            <input id="youtubePlaybackUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://youtu.be/video-id" aria-label="YouTube video link to play on selected TVs">
-            <button id="playYoutubeButton" class="primary" type="button">Play YouTube</button>
-          </div>
-          <div class="toolbar web-playback-close"><button data-command="webClose" class="danger" type="button">Close web playback</button><span class="field-note">TV Back also closes playback. Website and video must be reachable from each selected TV.</span></div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-heading"><div><h2>PDF &amp; media library</h2><p>PDFs, images and videos share one playlist. Ads playback stays separate.</p></div></div>
-          <div class="field-row"><input id="pdfs" type="file" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files"><button id="uploadButton" class="primary" type="button">Upload PDFs</button></div>
-          <div class="field-row"><input id="libraryMediaFiles" type="file" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.mp4,.m4v,.webm,.3gp,.mkv,.avi,.mov,.mpeg,.ts" multiple aria-label="Choose library images and videos"><button id="uploadLibraryMediaButton" class="primary" type="button">Upload images / videos</button></div>
-          <div class="progress-track hidden" id="libraryProgressTrack"><div class="progress-fill" id="libraryProgressFill"></div></div>
-          <div id="libraryProgressText" class="field-note"></div>
-          <div class="button-grid" style="margin-top:12px">
-            <button data-command="openPdf">Open playlist</button><button data-command="previous">Previous item / page</button>
-            <button data-command="next">Next item / page</button><button id="rotateButton" data-command="rotate">Rotate 0°</button>
-            <button id="fullscreenButton" data-command="fullscreen">Fullscreen</button><button id="timerButton" data-command="timer">Timer OFF</button>
-            <button class="danger" data-command="clearLibrary">Clear library</button>
-          </div>
-          <div class="field-row"><input id="seconds" type="number" min="1" max="3600" value="5" aria-label="Playlist image and PDF page duration in seconds"><button id="setSecondsButton" type="button">Set page duration</button></div>
-          <p class="field-note">Uploads copy to each selected TV's library. Images and PDF pages use the page timer; videos play to their end. USB Ads and Ads uploads remain in their own player.</p>
-        </section>
 
       </div>
 
       <div class="column">
-        <section class="panel">
+        <section id="storagePanel" class="panel">
           <div class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div></div>
           <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
         </section>
-        <section class="panel" aria-label="TV health and playback errors">
+        <section id="healthPanel" class="panel" aria-label="TV health and playback errors">
           <div class="panel-heading"><div><h2>TV health &amp; playback errors</h2><p>Live details for the selected TVs.</p></div></div>
           <div id="healthDevices" class="health-device-list"><div class="empty">Select a connected TV to view its health.</div></div>
         </section>
@@ -342,6 +1005,27 @@
     (() => {
       'use strict';
       const $ = (id) => document.getElementById(id);
+      const devicePickerPanel = $('devicesPanel');
+      const liveSharePanel = $('screenSharePanel');
+      const healthPanel = $('healthPanel');
+      if (devicePickerPanel && liveSharePanel && healthPanel) {
+        const sidebar = document.createElement('div');
+        sidebar.id = 'cmsSidebar';
+        sidebar.className = 'cms-sidebar';
+        liveSharePanel.before(sidebar);
+        sidebar.append(devicePickerPanel, liveSharePanel, healthPanel);
+        devicePickerPanel.classList.add('device-picker');
+      }
+      const screenDesignerPanel = document.querySelector('section[aria-label="Published screen layout"]');
+      const adsPlaybackPanel = $('adsPlaybackPanel');
+      const storagePanel = $('storagePanel');
+      if (screenDesignerPanel && adsPlaybackPanel && storagePanel) {
+        const mainWorkspace = document.createElement('div');
+        mainWorkspace.id = 'cmsMainWorkspace';
+        mainWorkspace.className = 'cms-main-workspace';
+        screenDesignerPanel.before(mainWorkspace);
+        mainWorkspace.append(screenDesignerPanel, adsPlaybackPanel, storagePanel);
+      }
       const api = '/api/';
       const TOKEN_KEY = 'nvCmsToken';
       const PEER_TOKEN_KEY = 'nvCmsPeerTokens';
@@ -644,7 +1328,9 @@
       async function login(event) {
         if (event) event.preventDefault();
         try {
-          const password = $('password').value.trim();
+          const passwordField = $('password');
+          if (!passwordField) throw new Error('The login password field is missing. Reload the CMS page and try again.');
+          const password = passwordField.value.trim();
           if (!/^\d+$/.test(password)) throw new Error('Enter a numeric password.');
           const data = await fetch(api + 'login', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -654,7 +1340,7 @@
             if (!response.ok) throw new Error(body.error || 'Login failed.');
             return body;
           });
-          token = data.token; localStorage.setItem(TOKEN_KEY, token); $('password').value = '';
+          token = data.token; localStorage.setItem(TOKEN_KEY, token); passwordField.value = '';
           $('loginPage').classList.add('hidden'); $('cms').classList.remove('hidden');
           await initialize();
         } catch (error) { say(error.message, true, 'loginMessage'); }
@@ -668,7 +1354,7 @@
           try { await localRequest('logout', { method: 'POST' }); } catch (_) { /* Clear this browser's login even if the TV is unreachable. */ }
           token = ''; localStorage.removeItem(TOKEN_KEY);
           $('cms').classList.add('hidden'); $('loginPage').classList.remove('hidden');
-          $('password').value = ''; $('password').focus();
+          const passwordField = $('password'); if (passwordField) { passwordField.value = ''; passwordField.focus(); }
           say('', false, 'loginMessage');
         } finally { button.disabled = false; }
       }
@@ -770,11 +1456,11 @@
         $('selectionCount').textContent = `${connectedSelected} selected · ${connectedDevices().length} connected · ${devices.length} found`;
         $('summarySelected').textContent = String(connectedSelected);
         const cards = [...list.querySelectorAll('.device-card')];
-        const visibleCards = cards.slice(0, 10);
+        const visibleCards = cards.slice(0, 3);
         const rowGap = Number.parseFloat(getComputedStyle(list).rowGap) || 0;
-        const tenCardHeight = visibleCards.reduce((height, card) => height + card.offsetHeight, 0)
+        const threeCardHeight = visibleCards.reduce((height, card) => height + card.offsetHeight, 0)
           + Math.max(0, visibleCards.length - 1) * rowGap;
-        list.style.maxHeight = `${Math.min(tenCardHeight, window.innerHeight * 0.72)}px`;
+        list.style.maxHeight = `${Math.min(threeCardHeight, window.innerHeight * 0.72)}px`;
         if (peerEdit) {
           const restoredInput = [...list.querySelectorAll('input[data-peer-password-for]')]
             .find((input) => input.dataset.peerPasswordFor === peerEdit.id);
@@ -1015,9 +1701,8 @@
         $('summarySelected').textContent = String(targets.length);
         const active = targets.map((device) => statuses[device.id]).filter(Boolean);
         $('summaryPlaying').textContent = String(active.filter((s) => s.viewerOpen).length);
-        const pdfs = active.filter((s) => s.viewerOpen && !s.adsActive).length;
         const ads = active.filter((s) => s.adsActive).length;
-        $('summaryMedia').textContent = `${pdfs} PDF · ${ads} Ads`;
+        $('summaryMedia').textContent = String(ads);
       }
 
       async function refreshDevices() {
@@ -1077,13 +1762,12 @@
         renderDevices(); updateSummary();
         const localStatus = statuses[currentDeviceId];
         if (localStatus) {
-          $('rotateButton').textContent = `Rotate ${localStatus.rotation || 0}°`;
-          $('fullscreenButton').textContent = localStatus.fullscreen ? 'Exit fullscreen' : 'Fullscreen';
-          $('timerButton').textContent = localStatus.timerEnabled ? 'Turn timer off' : 'Turn timer on';
+          const screenActive = selectedDevices().some((device) => statuses[device.id]?.screenLayoutActive === true);
+          $('screenModeToggle').textContent = screenActive ? 'Stop screen' : 'Start screen';
+          $('screenModeToggle').classList.toggle('danger', screenActive);
           $('adsRotateButton').textContent = `Rotate Ads ${localStatus.adsRotation || 0}°`;
           $('adsStatus').textContent = localStatus.adsActive ? `Playing ${localStatus.adsIndex}/${localStatus.adsCount}` : 'Stopped';
           $('adsStatus').className = `badge ${localStatus.adsActive ? 'online' : 'offline'}`;
-          if (localStatus.timerSeconds && document.activeElement !== $('seconds')) $('seconds').value = localStatus.timerSeconds;
           // Status polling runs every few seconds. Do not replace the value
           // while the operator is editing it; otherwise typing appears to refresh.
           if (localStatus.adsSeconds && document.activeElement !== $('adsSeconds')) $('adsSeconds').value = localStatus.adsSeconds;
@@ -1114,7 +1798,7 @@
         let targets;
         try { targets = requireTargets(); } catch (error) { notify(error.message, true); return; }
         busy = true;
-        document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton,#playWebButton,#playYoutubeButton').forEach((button) => { button.disabled = true; });
+        document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#clearPublishAdsButton').forEach((button) => { button.disabled = true; });
         try {
           const results = await Promise.all(targets.map(async (device) => {
             try {
@@ -1125,10 +1809,12 @@
             } catch (error) { return { id: device.id, name: deviceLabel(device), ok: false, error: error.message }; }
           }));
           reportResults(label, results);
+          if(type==='publishScreen'){ const ok=results.filter((result)=>result.ok).length; $('screenPublishStatus').textContent=`Revision ${payload.config?.revision||''}: applied on ${ok}/${results.length} selected TVs.`; }
           await refreshStatuses();
+          return results;
         } finally {
           busy = false;
-          document.querySelectorAll('button[data-command],#setSecondsButton,#setAdsSecondsButton,#playWebButton,#playYoutubeButton').forEach((button) => { button.disabled = false; });
+          document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#clearPublishAdsButton').forEach((button) => { button.disabled = false; });
         }
       }
 
@@ -1142,38 +1828,6 @@
         }
         return parsed.href;
       }
-      function playWebContent(kind) {
-        const input = $(kind === 'youtube' ? 'youtubePlaybackUrl' : 'webPlaybackUrl');
-        try {
-          const parsed = new URL(normalizePlaybackLink(input.value));
-          if (kind === 'youtube' && parsed.protocol === 'http:') parsed.protocol = 'https:';
-          const url = parsed.href;
-          runCommand('webPlay', { kind, url }, kind === 'youtube' ? 'Play YouTube' : 'Play website');
-        } catch (error) { notify(error.message || 'Enter a valid link.', true); input.focus(); }
-      }
-
-      async function uploadPdfTo(device, file) {
-        const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
-        await request(device, 'upload', { method: 'POST', body: form });
-      }
-      $('uploadButton').addEventListener('click', async () => {
-        if (busy) return;
-        const files = [...$('pdfs').files]; if (!files.length) return notify('Choose one or more PDF files.', true);
-        let targets; try { targets = requireTargets(); } catch (error) { return notify(error.message, true); }
-        busy = true; $('uploadButton').disabled = true;
-        const results = [];
-        try {
-          for (const file of files) {
-            const settled = await Promise.all(targets.map(async (device) => {
-              try { await uploadPdfTo(device, file); return { id: device.id, name: deviceLabel(device), ok: true }; }
-              catch (error) { return { id: device.id, name: deviceLabel(device), ok: false, error: error.message }; }
-            }));
-            results.push(...settled);
-          }
-          $('pdfs').value = ''; reportResults('PDF upload', results); await refreshStatuses();
-        } finally { busy = false; $('uploadButton').disabled = false; }
-      });
-
       function xhrUpload(device, path, form, onProgress) {
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest(); xhr.open('POST', apiUrl(device, path));
@@ -1205,50 +1859,6 @@
           await xhrUpload(device, 'ads-upload-chunk', form, (loaded) => progress(start + loaded));
         }
       }
-      async function uploadLibraryMediaFile(device, file, progress) {
-        const chunkSize = 2 * 1024 * 1024;
-        if (file.size <= 12 * 1024 * 1024) {
-          const form = new FormData(); form.append('filename', file.name); form.append('file', file, file.name);
-          return xhrUpload(device, 'media-upload', form, progress);
-        }
-        const id = uploadId(); const totalChunks = Math.ceil(file.size / chunkSize);
-        for (let index = 0; index < totalChunks; index++) {
-          const start = index * chunkSize; const end = Math.min(file.size, start + chunkSize);
-          const form = new FormData();
-          form.append('uploadId', id); form.append('chunkIndex', index); form.append('totalChunks', totalChunks);
-          form.append('filename', file.name); form.append('fileSize', file.size);
-          form.append('file', file.slice(start, end), `${file.name}.part${index}`);
-          await xhrUpload(device, 'media-upload-chunk', form, (loaded) => progress(start + loaded));
-        }
-      }
-      $('uploadLibraryMediaButton').addEventListener('click', async () => {
-        if (busy) return;
-        const files = [...$('libraryMediaFiles').files];
-        if (!files.length) return notify('Choose one or more image or video files.', true);
-        let targets; try { targets = requireTargets(); } catch (error) { return notify(error.message, true); }
-        const total = files.reduce((sum, file) => sum + file.size, 0) * targets.length;
-        let completed = 0; const results = []; busy = true; $('uploadLibraryMediaButton').disabled = true;
-        $('libraryProgressTrack').classList.remove('hidden'); $('libraryProgressFill').style.width = '0%';
-        try {
-          for (const device of targets) {
-            let deviceCompleted = 0; let failed = false;
-            for (const file of files) {
-              try {
-                const base = deviceCompleted;
-                await uploadLibraryMediaFile(device, file, (current) => {
-                  $('libraryProgressFill').style.width = `${Math.round(((completed + base + Math.min(file.size, current)) / Math.max(total, 1)) * 100)}%`;
-                  $('libraryProgressText').textContent = `Uploading ${file.name} to ${deviceLabel(device)}`;
-                });
-                deviceCompleted += file.size;
-              } catch (error) { results.push({ id: device.id, name: deviceLabel(device), ok: false, error: error.message }); failed = true; break; }
-            }
-            if (!failed) results.push({ id: device.id, name: deviceLabel(device), ok: true });
-            completed += deviceCompleted;
-          }
-          $('libraryMediaFiles').value = ''; $('libraryProgressFill').style.width = '100%';
-          $('libraryProgressText').textContent = 'Library upload finished.'; reportResults('Library media upload', results); await refreshStatuses();
-        } finally { busy = false; $('uploadLibraryMediaButton').disabled = false; }
-      });
       $('uploadAdsButton').addEventListener('click', async () => {
         if (busy) return;
         const files = [...$('adsFiles').files]; if (!files.length) return notify('Choose PDF, image, or video Ads files.', true);
@@ -1278,18 +1888,155 @@
         } finally { busy = false; $('uploadAdsButton').disabled = false; }
       });
 
+      function addScreenSection(section = {}) {
+        const card = document.createElement('div'); card.className = 'device-card screen-section-editor';
+        const title = document.createElement('strong'); title.textContent = `Section ${$('screenSections').children.length + 1}`; card.append(title);
+        const row = (label, control) => { const wrap = document.createElement('label'); wrap.className = 'web-playback-label'; wrap.append(document.createTextNode(label + ' '), control); card.append(wrap); return wrap; };
+        const type = document.createElement('select'); type.className = 'screen-section-type';
+        card.dataset.sectionId = section.id || `section-${uploadId()}`;
+        card._mediaItems = Array.isArray(section.items) ? [...section.items] : (['image','video'].includes(section.type) && section.url ? [{type:section.type,url:section.url,name:section.url.split('/').pop()}] : []);
+        [['empty','Empty'],['media','Images / videos'],['web','Website'],['youtube','YouTube'],['share','Live screen share']].forEach(([v, n]) => { const option = document.createElement('option'); option.value = v; option.textContent = n; type.append(option); }); type.value = ['image','video'].includes(section.type)?'media':(section.type || 'empty'); row('Content', type);
+        const url = document.createElement('input'); url.className = 'screen-section-url'; url.type = 'text'; url.placeholder = 'https://…'; url.value = section.url || ''; const urlLabel=row('Content URL', url); urlLabel.classList.add('screen-section-url-field');
+        const mediaLabel=document.createElement('label'); mediaLabel.className='screen-section-media-field web-playback-label'; mediaLabel.append(document.createTextNode('Upload images / videos '));
+        const files=document.createElement('input'); files.type='file'; files.multiple=true; files.accept='image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.mp4,.m4v,.webm,.3gp,.mkv,.avi,.mov,.mpeg,.ts'; files.className='screen-section-files'; mediaLabel.append(files); card.append(mediaLabel);
+        const mediaActions=document.createElement('div'); mediaActions.className='screen-section-media-actions';
+        const upload=document.createElement('button'); upload.type='button'; upload.textContent='Upload to selected TVs';
+        const clearMedia=document.createElement('button'); clearMedia.type='button'; clearMedia.textContent='Clear playlist'; clearMedia.className='danger';
+        const mediaStatus=document.createElement('span'); mediaStatus.className='muted screen-section-media-status';
+        mediaActions.append(upload,clearMedia,mediaStatus); card.append(mediaActions);
+        const refreshMedia=()=>{ const isMedia=type.value==='media'; urlLabel.classList.toggle('hidden',isMedia); mediaLabel.classList.toggle('hidden',!isMedia); mediaActions.classList.toggle('hidden',!isMedia); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist`; clearMedia.disabled=!card._mediaItems.length; };
+        type.addEventListener('change',refreshMedia); refreshMedia();
+        clearMedia.addEventListener('click',()=>{card._mediaItems=[];refreshMedia();localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));notify('This section playlist was cleared.');});
+        upload.addEventListener('click',async()=>{
+          const picked=[...files.files]; if(!picked.length) return notify('Choose one or more image or video files first.',true);
+          const valid=/\.(jpg|jpeg|png|webp|gif|bmp|heic|mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i;
+          if(picked.some((file)=>!valid.test(file.name))) return notify('Only supported image and video files can be added.',true);
+          let targets; try{targets=requireTargets();}catch(error){return notify(error.message,true);}
+          upload.disabled=true; mediaStatus.textContent='Preparing TV folders…';
+          try{
+            const folder=`NVScreenMedia/${card.dataset.sectionId.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
+            const uploadItems=picked.map((file,i)=>{const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)||`media-${i}`;const storedName=`${Date.now()}-${i}-${safe}`;return {file,storedName,type:/\.(mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i.test(storedName)?'video':'image'};});
+            for(const device of targets){
+              const root=await request(device,'storage/list?path=',{});
+              if(!root.items.some((item)=>item.folder&&item.name==='NVScreenMedia')) await request(device,'storage/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',path:'',name:'NVScreenMedia'})});
+              const parent=await request(device,'storage/list?path='+encodeURIComponent('NVScreenMedia'),{});
+              const folderName=folder.split('/').pop();
+              if(!parent.items.some((item)=>item.folder&&item.name===folderName)) await request(device,'storage/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',path:'NVScreenMedia',name:folderName})});
+              for(const entry of uploadItems){
+                const {file,storedName}=entry;
+                const form=new FormData(); form.append('filename',storedName); form.append('file',file,storedName);
+                await xhrUpload(device,'storage/upload?path='+encodeURIComponent(folder),form,()=>{});
+              }
+              const uploaded=await request(device,'storage/list?path='+encodeURIComponent(folder),{});
+              const uploadedNames=new Set(uploaded.items.filter((item)=>!item.folder).map((item)=>item.name));
+              const missing=uploadItems.find((item)=>!uploadedNames.has(item.storedName));
+              if(missing) throw new Error(`${missing.storedName} did not appear in storage on ${deviceLabel(device)} after upload.`);
+            }
+            card._mediaItems.push(...uploadItems.map((entry)=>({type:entry.type,name:entry.storedName,url:'file:///storage/emulated/0/'+folder.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(entry.storedName)})));
+            files.value=''; refreshMedia(); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft())); notify(`Uploaded ${picked.length} file${picked.length===1?'':'s'} to ${targets.length} TV${targets.length===1?'':'s'}.`);
+          }catch(error){mediaStatus.textContent='Upload incomplete';notify(error.message||'Could not upload screen media.',true);}finally{upload.disabled=false;}
+        });
+        const coords = {};
+        [['x','Left %',0],['y','Top %',0],['width','Width %',100],['height','Height %',100]].forEach(([key,label,fallback]) => { const input=document.createElement('input'); input.type='number'; input.min='0'; input.max='100'; input.step='0.1'; input.value=Number.isFinite(Number(section[key])) ? section[key] : fallback; input.className=`screen-section-${key}`; input.setAttribute('aria-label',label); coords[key]=input; row(label,input); });
+        const remove=document.createElement('button'); remove.type='button'; remove.textContent='Remove section'; remove.addEventListener('click',()=>{ if ($('screenSections').children.length > 1) { card.remove(); renderLayoutPreview(); } else notify('Keep at least one section.', true); }); card.append(remove);
+        $('screenSections').append(card);
+        if (window.innerWidth <= 760) requestAnimationFrame(() => {
+          const container = $('screenSections');
+          const top = card.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+          container.scrollTo({ top, behavior: 'smooth' });
+        });
+        renderLayoutPreview();
+      }
+      function renderLayoutPreview() {
+        const stage=$('screenLayoutPreview'); if(!stage) return; stage.replaceChildren();
+        [...$('screenSections').querySelectorAll('.screen-section-editor')].forEach((card,index)=>{
+          const get=(key)=>Number(card.querySelector(`.screen-section-${key}`).value)||0;
+          const tile=document.createElement('div'); tile.className='screen-layout-tile'; tile.textContent=`${index+1}: ${card.querySelector('.screen-section-type').selectedOptions[0]?.textContent||'Section'}`;
+          Object.assign(tile.style,{position:'absolute',left:get('x')+'%',top:get('y')+'%',width:get('width')+'%',height:get('height')+'%',boxSizing:'border-box',border:'2px solid #55b8ff',background:'rgba(40,120,190,.28)',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',fontSize:'clamp(10px,2vw,18px)',cursor:'move',userSelect:'none'});
+          const handle=document.createElement('span'); handle.textContent='◢'; Object.assign(handle.style,{position:'absolute',right:'0',bottom:'0',width:'28px',height:'28px',display:'grid',placeItems:'center',background:'#1685c7',cursor:'nwse-resize',touchAction:'none'}); tile.append(handle);
+          tile.addEventListener('pointerdown',(event)=>{ if(event.button!==0&&event.pointerType==='mouse') return; event.preventDefault(); tile.setPointerCapture(event.pointerId); const box=tile.getBoundingClientRect(); const stageBox=stage.getBoundingClientRect(); const start={x:event.clientX,y:event.clientY,left:get('x'),top:get('y'),width:get('width'),height:get('height'),resize:event.target===handle}; const move=(e)=>{const dx=(e.clientX-start.x)/stageBox.width*100,dy=(e.clientY-start.y)/stageBox.height*100; const vals=start.resize?{width:Math.max(1,Math.min(100-start.left,start.width+dx)),height:Math.max(1,Math.min(100-start.top,start.height+dy))}:{x:Math.max(0,Math.min(100-start.width,start.left+dx)),y:Math.max(0,Math.min(100-start.height,start.top+dy))}; Object.entries(vals).forEach(([key,value])=>{card.querySelector(`.screen-section-${key}`).value=String(Math.round(value*10)/10);}); Object.assign(tile.style,{left:(Number(card.querySelector('.screen-section-x').value)||0)+'%',top:(Number(card.querySelector('.screen-section-y').value)||0)+'%',width:(Number(card.querySelector('.screen-section-width').value)||0)+'%',height:(Number(card.querySelector('.screen-section-height').value)||0)+'%'}); }; const up=()=>{tile.removeEventListener('pointermove',move);tile.removeEventListener('pointerup',up);tile.removeEventListener('pointercancel',up);}; tile.addEventListener('pointermove',move);tile.addEventListener('pointerup',up);tile.addEventListener('pointercancel',up); });
+          stage.append(tile);
+        });
+      }
+      function getScreenDraft() {
+        const sections=[...$('screenSections').querySelectorAll('.screen-section-editor')].map((card,index)=>({ id:card.dataset.sectionId||`section-${index+1}`, type:card.querySelector('.screen-section-type').value, url:card.querySelector('.screen-section-url').value.trim(), ...(card.querySelector('.screen-section-type').value==='media'?{items:card._mediaItems||[],durationSeconds:10}:{}), ...Object.fromEntries(['x','y','width','height'].map(key=>[key,Number(card.querySelector(`.screen-section-${key}`).value)])) }));
+        return { version:1, sections, ticker:{ enabled:$('screenTickerEnabled').checked, animate:!$('screenTickerStopped').checked, text:$('screenTickerText').value.trim(), position:$('screenTickerPosition').value, fontSize:Number($('screenTickerSize').value), speedMs:Number($('screenTickerSpeed').value)*1000, color:$('screenTickerColor').value, background:$('screenTickerBackground').value, bold:$('screenTickerBold').checked } };
+      }
+      function resetScreenEditor() {
+        $('screenSections').replaceChildren();
+        addScreenSection({});
+        $('screenTickerEnabled').checked = false;
+        $('screenTickerSettings').classList.add('hidden');
+        $('screenTickerText').value = '';
+        $('screenTickerPosition').value = 'bottom';
+        $('screenTickerSize').value = '28';
+        $('screenTickerSpeed').value = '18';
+        $('screenTickerColor').value = '#ffffff';
+        $('screenTickerBackground').value = '#111111';
+        $('screenTickerStopped').checked = false;
+        $('screenTickerBold').checked = false;
+        $('screenPublishStatus').textContent = 'No published layout. Default Section 1 is ready.';
+        localStorage.removeItem('nvCmsScreenDraft');
+        renderLayoutPreview();
+      }
+      try {
+        const saved=JSON.parse(localStorage.getItem('nvCmsScreenDraft')||'null');
+        (saved?.sections?.length ? saved.sections : [{}]).slice(0,4).forEach(addScreenSection);
+        if(saved?.ticker){ $('screenTickerEnabled').checked=!!saved.ticker.enabled; $('screenTickerStopped').checked=saved.ticker.animate===false; $('screenTickerText').value=saved.ticker.text||''; $('screenTickerPosition').value=saved.ticker.position||'bottom'; $('screenTickerSize').value=saved.ticker.fontSize||28; $('screenTickerSpeed').value=(saved.ticker.speedMs||18000)/1000; $('screenTickerColor').value=saved.ticker.color||'#ffffff'; $('screenTickerBackground').value=saved.ticker.background||'#111111'; $('screenTickerBold').checked=!!saved.ticker.bold; }
+      } catch (_) { addScreenSection(); }
+      $('screenTickerSettings').classList.toggle('hidden', !$('screenTickerEnabled').checked);
+      $('screenTickerEnabled').addEventListener('change',()=>{
+        $('screenTickerSettings').classList.toggle('hidden', !$('screenTickerEnabled').checked);
+      });
+      $('addScreenSection').addEventListener('click',()=>{
+        const count=$('screenSections').children.length; if(count>=4) return notify('Layouts can have up to four sections.',true);
+        const presets={2:[{x:0,y:0,width:50,height:100},{x:50,y:0,width:50,height:100}],3:[{x:0,y:0,width:50,height:100},{x:50,y:0,width:50,height:50},{x:50,y:50,width:50,height:50}],4:[{x:0,y:0,width:50,height:50},{x:50,y:0,width:50,height:50},{x:0,y:50,width:50,height:50},{x:50,y:50,width:50,height:50}]}[count+1];
+        const current=[...$('screenSections').querySelectorAll('.screen-section-editor')]; current.forEach((card,index)=>Object.entries(presets[index]).forEach(([key,value])=>{card.querySelector(`.screen-section-${key}`).value=String(value);}));
+        addScreenSection(presets[count]); renderLayoutPreview();
+      });
+      $('screenSections').addEventListener('input',renderLayoutPreview);
+      $('screenSections').addEventListener('change',renderLayoutPreview);
+      const syncScreenSectionViewport = () => {
+        const preview = $('screenLayoutPreview');
+        const sections = $('screenSections');
+        if (!preview || !sections || window.innerWidth <= 760) return;
+        const height = Math.round(preview.getBoundingClientRect().height);
+        if (height > 0) sections.style.height = `${height}px`;
+      };
+      if (window.ResizeObserver) {
+        const screenPreviewObserver = new ResizeObserver(syncScreenSectionViewport);
+        screenPreviewObserver.observe($('screenLayoutPreview'));
+      }
+      window.addEventListener('resize', syncScreenSectionViewport);
+      requestAnimationFrame(syncScreenSectionViewport);
+      $('publishScreenButton').addEventListener('click',async()=>{
+        const config=getScreenDraft();
+        try {
+          if(!config.sections.length||config.sections.length>4) throw new Error('Use one to four sections.');
+          config.sections.forEach((s)=>{ if(['web','youtube'].includes(s.type)){ const u=new URL(normalizePlaybackLink(s.url)); if(!['http:','https:'].includes(u.protocol)) throw new Error('Use HTTP or HTTPS for web sections.'); s.url=u.href; } if(s.type==='media'&&(!Array.isArray(s.items)||!s.items.length||s.items.length>100)) throw new Error('Upload or add one to 100 images/videos to this section.'); if(s.type==='media'&&s.items.some((item)=>!item||!['image','video'].includes(item.type)||!/^file:\/\/\/storage\/emulated\/0\//i.test(item.url||''))) throw new Error('Every playlist item must be stored on TV storage.'); if(!['empty','share','web','youtube','media'].includes(s.type)) throw new Error('Unsupported section type.'); if(s.width<=0||s.height<=0||s.x<0||s.y<0||s.x+s.width>100||s.y+s.height>100) throw new Error('Each section must fit inside the screen and have a positive size.'); });
+          const localAssets=config.sections.flatMap((s)=>s.type==='media'?(s.items||[]):[]);
+          if(localAssets.length){ const targets=requireTargets(); for(const asset of localAssets){ const relative=decodeURIComponent(asset.url.slice('file:///storage/emulated/0/'.length)); const slash=relative.lastIndexOf('/'); const folder=slash<0?'':relative.slice(0,slash); const name=slash<0?relative:relative.slice(slash+1); for(const device of targets){ const data=await request(device,'storage/list?path='+encodeURIComponent(folder),{}); if(!data.items.some((item)=>!item.folder&&item.name===name)) throw new Error(`${name} is missing from ${deviceLabel(device)}. Upload it to all selected TVs first.`); } } }
+          config.revision=String(Date.now()); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(config));
+          $('screenPublishStatus').textContent='Publishing and waiting for TV confirmation…';
+          runCommand('publishScreen',{config},'Publish screen layout');
+        } catch(error){ notify(error.message||'Check section settings.',true); }
+      });
+      $('screenModeToggle').addEventListener('click',()=>{
+        const active=selectedDevices().some((device)=>statuses[device.id]?.screenLayoutActive===true);
+        if(active) runCommand('screenStop',{},'Stop published screen');
+        else $('publishScreenButton').click();
+      });
+      $('clearPublishAdsButton').addEventListener('click',async()=>{
+        if(!confirm('Clear the published screen from every selected TV and start its normal Ads playlist?')) return;
+        const results=await runCommand('screenClearAndAds',{},'Clear publish and start Ads');
+        if(results?.length&&results.every((result)=>result.ok)) resetScreenEditor();
+      });
       document.querySelectorAll('[data-command]').forEach((button) => button.addEventListener('click', () => {
         const type = button.dataset.command;
-        if (type === 'clearLibrary' && !confirm('Clear the library playlist and its app-imported files on every selected TV? Original USB/provider media will not be deleted.')) return;
         if (type === 'clearAds' && !confirm('Clear CMS-uploaded Ads on every selected TV?')) return;
-        const labels = { openPdf: 'Open library', previous: 'Previous item / page', next: 'Next item / page', rotate: 'Rotate library item', fullscreen: 'Toggle fullscreen', timer: 'Toggle timer', clearLibrary: 'Clear library', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads', webClose: 'Close web playback' };
+        const labels = { adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads' };
         runCommand(type, {}, labels[type] || type);
       }));
-      $('playWebButton').addEventListener('click', () => playWebContent('web'));
-      $('playYoutubeButton').addEventListener('click', () => playWebContent('youtube'));
-      $('webPlaybackUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') playWebContent('web'); });
-      $('youtubePlaybackUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') playWebContent('youtube'); });
-      $('setSecondsButton').addEventListener('click', () => runCommand('timerSeconds', { seconds: Number($('seconds').value) }, 'Set PDF duration'));
       $('setAdsSecondsButton').addEventListener('click', () => runCommand('adsSeconds', { seconds: Number($('adsSeconds').value) }, 'Set Ads duration'));
       $('selectAllButton').addEventListener('click', () => { selectedIds = new Set(connectedDevices().map((d) => d.id)); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
       $('clearSelectionButton').addEventListener('click', () => { selectedIds.clear(); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
@@ -1357,7 +2104,7 @@
           finally { upload.disabled = false; }
         });
         toolbar.append(back, newFolder, fileInput, upload);
-        const pathLabel = document.createElement('p'); pathLabel.className = 'storage-path'; pathLabel.textContent = '/';
+        const pathLabel = document.createElement('p'); pathLabel.className = 'storage-path'; pathLabel.textContent = '';
         const progress = document.createElement('div'); progress.className = 'field-note storage-progress';
         const list = document.createElement('div'); list.className = 'storage-list';
         const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Loading storage...'; list.append(empty);
@@ -1367,7 +2114,7 @@
       async function loadStorage(device, path = storagePaths[device.id] || '') {
         storagePaths[device.id] = path;
         const card = storageCard(device.id); if (!card) return;
-        card.querySelector('.storage-path').textContent = path ? '/' + path : '/';
+        card.querySelector('.storage-path').textContent = path ? '/' + path : '';
         const list = card.querySelector('.storage-list');
         const progress = card.querySelector('.storage-progress');
         try {
@@ -1384,9 +2131,10 @@
       function parentPath(path) { const parts = path.split('/').filter(Boolean); parts.pop(); return parts.join('/'); }
       function bytes(value) { if (!value) return '0 B'; const unit = ['B','KB','MB','GB','TB']; const n = Math.min(unit.length - 1, Math.floor(Math.log(value) / Math.log(1024))); return (value / Math.pow(1024,n)).toFixed(n ? 1 : 0) + ' ' + unit[n]; }
       function healthTargets() {
-        const current = new Map(devices.map((device) => [device.id, device]));
-        return [...selectedIds].map((id) => current.get(id) || (peerTokens[id] && knownDevices[id] ? { ...knownDevices[id], online: false } : null))
-          .filter((device) => device && deviceToken(device) && compatible(device));
+        // Only show devices found by the current discovery pass. Persisted
+        // knownDevices entries can belong to a previous network and must not
+        // reappear as stale offline health cards.
+        return devices.filter((device) => selectedIds.has(device.id) && deviceToken(device) && compatible(device));
       }
       function makeHealthCard(device) {
         const card = document.createElement('article'); card.className = 'health-device-card'; card.dataset.healthDeviceId = device.id;
@@ -1438,7 +2186,7 @@
           container.replaceChildren();
           if (!targets.length) {
             clearTimeout(healthExpiryTimer); healthExpiryTimer = null;
-            const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Select a connected TV to view its health.'; container.append(empty); return;
+            const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'No selected TVs found on the current network.'; container.append(empty); return;
           }
           for (const device of targets) container.append(makeHealthCard(device));
         }
@@ -1470,7 +2218,7 @@
       }
       function storageRow(device, item) {
         const row = document.createElement('div'); row.className = 'storage-row';
-        const open = document.createElement('button'); open.className = 'storage-item'; open.textContent = (item.folder ? '[Folder] ' : '[File] ') + item.name; open.title = item.name;
+        const open = document.createElement('button'); open.className = 'storage-item'; open.textContent = item.folder ? item.name : '[File] ' + item.name; open.title = item.name;
         open.addEventListener('click', () => { if (item.folder) loadStorage(device, item.path); });
         const size = document.createElement('span'); size.className = 'storage-size'; size.textContent = item.folder ? 'Folder' : bytes(item.size);
         const rename = document.createElement('button'); rename.textContent = 'Rename'; rename.addEventListener('click', async () => {

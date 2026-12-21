@@ -210,9 +210,6 @@ class CmsHttpServer extends NanoHTTPD {
                 DeviceProvider provider = deviceProvider;
                 return cors(json(Response.Status.OK, provider == null ? "{\"devices\":[],\"discoveryAvailable\":false}" : provider.snapshot().toString()));
             }
-            if ("/api/upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(upload(session));
-            if ("/api/media-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadLibraryMedia(session));
-            if ("/api/media-upload-chunk".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadLibraryMediaChunk(session));
             if ("/api/ads-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAds(session));
             if ("/api/ads-upload-chunk".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAdsChunk(session));
             if ("/api/storage/list".equals(uri) && Method.GET.equals(session.getMethod())) return cors(storageList(session));
@@ -730,7 +727,7 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("previous|next|rotate|fullscreen|close|timer|timerSeconds|clearLibrary|openPdf|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose")) {
+        if (!type.matches("close|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose|publishScreen|screenStop|screenClearAndAds")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
         }
         JSONObject payload = body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload");
@@ -763,6 +760,57 @@ class CmsHttpServer extends NanoHTTPD {
                 payload = sanitizeWebPlaybackPayload(payload);
             } catch (IllegalArgumentException error) {
                 return json(Response.Status.BAD_REQUEST, "{\"error\":\"" + escape(error.getMessage()) + "\"}");
+            }
+        } else if ("publishScreen".equals(type)) {
+            try {
+                JSONObject config = payload.optJSONObject("config");
+                if (config == null || config.optInt("version", 0) != 1) throw new IllegalArgumentException("Invalid screen layout version.");
+                JSONArray sections = config.optJSONArray("sections");
+                if (sections == null || sections.length() < 1 || sections.length() > 4) throw new IllegalArgumentException("Screen layout needs one to four sections.");
+                for (int index = 0; index < sections.length(); index++) {
+                    JSONObject section = sections.optJSONObject(index);
+                    if (section == null) throw new IllegalArgumentException("Invalid screen section.");
+                    String kind = section.optString("type", "");
+                    double x = section.optDouble("x", -1), y = section.optDouble("y", -1);
+                    double width = section.optDouble("width", -1), height = section.optDouble("height", -1);
+                    if (x < 0 || y < 0 || width < 1 || height < 1 || x + width > 100.001 || y + height > 100.001) throw new IllegalArgumentException("Every section must fit inside the screen.");
+                    if ("web".equals(kind) || "youtube".equals(kind)) {
+                        JSONObject safe = sanitizeWebPlaybackPayload(new JSONObject().put("kind", kind).put("url", section.optString("url", "")));
+                        section.put("url", safe.getString("url"));
+                        section.put("videoId", safe.optString("videoId", ""));
+                    } else if ("image".equals(kind) || "video".equals(kind)) {
+                        String url = section.optString("url", "").trim();
+                        if (url.startsWith("file:///storage/emulated/0/")) {
+                            if (url.contains("..") || url.length() > 2048) throw new IllegalArgumentException("Invalid TV media path.");
+                        } else {
+                            Uri mediaUri = Uri.parse(url);
+                            String scheme = mediaUri.getScheme();
+                            if (mediaUri.getHost() == null || mediaUri.getUserInfo() != null || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) throw new IllegalArgumentException("Use an HTTP URL or select media from TV storage.");
+                        }
+                        section.put("url", url);
+                    } else if ("media".equals(kind)) {
+                        JSONArray items = section.optJSONArray("items");
+                        if (items == null || items.length() < 1 || items.length() > 100) throw new IllegalArgumentException("Each media section needs one to 100 uploaded files.");
+                        for (int itemIndex = 0; itemIndex < items.length(); itemIndex++) {
+                            JSONObject item = items.optJSONObject(itemIndex);
+                            if (item == null || !("image".equals(item.optString("type")) || "video".equals(item.optString("type")))) throw new IllegalArgumentException("A media playlist item is invalid.");
+                            String url = item.optString("url", "").trim();
+                            if (url.startsWith("file:///storage/emulated/0/")) {
+                                if (url.contains("..") || url.length() > 2048) throw new IllegalArgumentException("Invalid TV media path.");
+                            } else {
+                                Uri mediaUri = Uri.parse(url);
+                                String scheme = mediaUri.getScheme();
+                                if (mediaUri.getHost() == null || mediaUri.getUserInfo() != null || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) throw new IllegalArgumentException("Use valid TV media files in each playlist.");
+                            }
+                            item.put("url", url);
+                        }
+                    } else if (!("empty".equals(kind) || "share".equals(kind))) throw new IllegalArgumentException("Unsupported screen section type.");
+                }
+                payload.put("config", config);
+            } catch (IllegalArgumentException error) {
+                return json(Response.Status.BAD_REQUEST, "{\"error\":\"" + escape(error.getMessage()) + "\"}");
+            } catch (Exception error) {
+                return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid screen layout.\"}");
             }
         }
         JSONObject event = new JSONObject();

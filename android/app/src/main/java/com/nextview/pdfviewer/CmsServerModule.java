@@ -70,6 +70,7 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String WEB_PLAYBACK_KEY = "web_playback";
     private static final String PLAYBACK_ERRORS_KEY = "playback_error_log";
     private static final String LAST_PLAYBACK_INTENT_KEY = "last_playback_intent";
+    private static final String PUBLISHED_SCREEN_KEY = "published_screen_v1";
     private final ReactApplicationContext reactContext;
     private ScreenPreviewCapture screenPreviewCapture;
     private volatile String screenPreviewSessionId;
@@ -470,6 +471,33 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     public void getLastPlaybackIntent(Promise promise) {
         promise.resolve(reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(LAST_PLAYBACK_INTENT_KEY, null));
+    }
+
+    @ReactMethod
+    public void savePublishedScreen(String rawConfig, Promise promise) {
+        if (rawConfig == null || rawConfig.length() > 65536) { promise.reject("SCREEN_CONFIG_INVALID", "Screen configuration is too large."); return; }
+        try {
+            JSONObject config = new JSONObject(rawConfig);
+            if (config.optInt("version", 0) != 1 || config.optJSONArray("sections") == null) { promise.reject("SCREEN_CONFIG_INVALID", "Screen configuration is invalid."); return; }
+            // Commit synchronously: a power loss immediately after CMS publish
+            // must not leave the previous screen revision as the active one.
+            boolean committed = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString(PUBLISHED_SCREEN_KEY, config.toString()).commit();
+            if (committed) promise.resolve(true); else promise.reject("SCREEN_CONFIG_SAVE", "Could not save the published screen on TV.");
+        } catch (Exception error) { promise.reject("SCREEN_CONFIG_INVALID", error.getMessage(), error); }
+    }
+
+    @ReactMethod
+    public void getPublishedScreen(Promise promise) {
+        promise.resolve(reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(PUBLISHED_SCREEN_KEY, null));
+    }
+
+    @ReactMethod
+    public void clearPublishedScreen(Promise promise) {
+        boolean cleared = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .remove(PUBLISHED_SCREEN_KEY).commit();
+        if (cleared) promise.resolve(true); else promise.reject("SCREEN_CONFIG_CLEAR", "Could not clear the published screen.");
     }
 
     @ReactMethod

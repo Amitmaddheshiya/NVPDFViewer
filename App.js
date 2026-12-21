@@ -2,9 +2,8 @@
  * NV PDF Viewer - Android TV
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   AppState,
   Alert,
@@ -24,7 +23,6 @@ import {
 } from 'react-native';
 
 const { FilePickerModule, PDFRendererModule, CmsServerModule } = NativeModules;
-const TIMER_VALUES = [5, 10, 15, 30, 60];
 const AdsVideoView = requireNativeComponent('AdsVideoView');
 const ScreenShareReceiver = requireNativeComponent('ScreenShareReceiver');
 const CmsWebPlayback = requireNativeComponent('CmsWebPlayback');
@@ -137,7 +135,7 @@ function StartupSplash({ width, height }) {
               </View>
               <View style={[styles.splashCardArtwork, { borderColor: `${card.accent}55` }]}>
                 <Text style={[styles.splashCardMark, { color: card.accent }]}>{card.mark}</Text>
-                {card.tag === 'VIDEO' ? <View style={[styles.splashPlayButton, { borderColor: card.accent }]}><Text style={[styles.splashPlayGlyph, { color: card.accent }]}>▶</Text></View> : null}
+                {card.tag === 'VIDEO' ? <View style={[styles.splashPlayButton, { borderColor: card.accent }]}><Text style={[styles.splashPlayGlyph, { color: card.accent }]}>â–¶</Text></View> : null}
                 {card.tag === 'IMAGE' ? <><View style={[styles.splashImageSun, { backgroundColor: card.accent }]} /><View style={[styles.splashImageMountain, { borderBottomColor: `${card.accent}BB` }]} /></> : null}
                 {card.tag === 'LIVE' ? <View style={styles.splashLiveBars}>{[16, 27, 20, 34, 23, 13].map((bar, barIndex) => <View key={barIndex} style={[styles.splashLiveBar, { height: bar, backgroundColor: card.accent }]} />)}</View> : null}
               </View>
@@ -166,9 +164,28 @@ function StartupSplash({ width, height }) {
           Preparing your display
         </Animated.Text>
       </View>
-      <View style={styles.splashFooter}><View style={styles.splashFooterLine} /><Text style={styles.splashFooterText}>PDF  ·  IMAGE  ·  VIDEO  ·  LIVE</Text><View style={styles.splashFooterLine} /></View>
+      <View style={styles.splashFooter}><View style={styles.splashFooterLine} /><Text style={styles.splashFooterText}>PDF  Â·  IMAGE  Â·  VIDEO  Â·  LIVE</Text><View style={styles.splashFooterLine} /></View>
     </View>
   );
+}
+
+function ScreenTicker({ ticker, width }) {
+  const travel = useRef(new Animated.Value(0)).current;
+  const [textWidth, setTextWidth] = useState(width);
+  useEffect(() => {
+    travel.stopAnimation();
+    travel.setValue(0);
+    if (!ticker?.enabled || !ticker?.text || ticker.animate === false) return undefined;
+    const duration = Math.max(6000, Math.min(60000, Number(ticker.speedMs) || 18000));
+    const loop = Animated.loop(Animated.timing(travel, { toValue: 1, duration, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [ticker?.enabled, ticker?.text, ticker?.speedMs, ticker?.animate, width, travel]);
+  if (!ticker?.enabled || !ticker?.text) return null;
+  const animate = ticker.animate !== false;
+  const size = Math.max(12, Math.min(72, Number(ticker.fontSize) || 28));
+  const x = travel.interpolate({ inputRange: [0, 1], outputRange: [width, -Math.max(width, textWidth)] });
+  return <View pointerEvents="none" style={[styles.screenTicker, ticker.position === 'top' ? { top: 0 } : { bottom: 0 }, { backgroundColor: ticker.background || '#000000CC' }]}><Animated.Text onLayout={(event) => setTextWidth(event.nativeEvent.layout.width)} numberOfLines={1} style={{ width: animate ? Math.max(width, String(ticker.text).length * size * 0.65) : '100%', alignSelf: 'stretch', textAlign: animate ? 'left' : 'center', color: ticker.color || '#FFFFFF', fontSize: size, fontWeight: ticker.bold ? 'bold' : 'normal', transform: animate ? [{ translateX: x }] : [] }}>{ticker.text}</Animated.Text></View>;
 }
 
 function App() {
@@ -197,7 +214,7 @@ function App() {
   const [appAuthenticated, setAppAuthenticated] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loginButtonFocused, setLoginButtonFocused] = useState(false);
-  const [homeFocused, setHomeFocused] = useState('pdf');
+  const [homeFocused, setHomeFocused] = useState('ads');
   const [adsPlaylist, setAdsPlaylist] = useState([]);
   const [adsActive, setAdsActive] = useState(false);
   const [adsIndex, setAdsIndex] = useState(0);
@@ -209,6 +226,9 @@ function App() {
   const [adsAutoSuppressed, setAdsAutoSuppressed] = useState(false);
   const [cmsScreenSessionId, setCmsScreenSessionId] = useState('');
   const [webPlayback, setWebPlayback] = useState(null);
+  const [publishedScreen, setPublishedScreen] = useState(null);
+  const [sectionMediaIndexes, setSectionMediaIndexes] = useState({});
+  const [sectionVideoCycles, setSectionVideoCycles] = useState({});
   // Incremented for every item transition, including a one-item playlist
   // wrapping from its end back to itself. Native VideoView otherwise ignores
   // an identical source URI and would stop after the first playback.
@@ -217,6 +237,25 @@ function App() {
   // first frame of the next video. This prevents the usual black flash between
   // an image/PDF and a video.
   const [adsVideoReady, setAdsVideoReady] = useState(false);
+  useEffect(() => {
+    if (!publishedScreen) return undefined;
+    const timers = [];
+    for (const section of publishedScreen.sections || []) {
+      const items = Array.isArray(section.items) && section.items.length
+        ? section.items
+        : ['image', 'video'].includes(section.type) && section.url
+          ? [{ type: section.type, url: section.url }]
+          : [];
+      if (items.length < 2) continue;
+      const index = ((Number(sectionMediaIndexes[section.id]) || 0) % items.length + items.length) % items.length;
+      if (items[index]?.type === 'video') continue;
+      const seconds = Math.max(1, Math.min(3600, Number(section.durationSeconds) || 10));
+      timers.push(setTimeout(() => {
+        setSectionMediaIndexes((current) => ({ ...current, [section.id]: (index + 1) % items.length }));
+      }, seconds * 1000));
+    }
+    return () => timers.forEach(clearTimeout);
+  }, [publishedScreen, sectionMediaIndexes]);
   const nextSlideRef = useRef(null);
   const loadDocumentRef = useRef(null);
   const cmsCommandRef = useRef(null);
@@ -237,14 +276,14 @@ function App() {
   const lastPlaybackIntentRef = useRef(null);
   const restoreAdsStateRef = useRef(null);
   playlistRef.current = playlist;
-  const savePlaybackIntent = (intent) => {
+  const savePlaybackIntent = useCallback((intent) => {
     lastPlaybackIntentRef.current = intent;
     CmsServerModule?.saveLastPlaybackIntent?.(JSON.stringify(intent));
-  };
-  const markHomePlayback = () => {
+  }, []);
+  const markHomePlayback = useCallback(() => {
     savePlaybackIntent({ type: 'home' });
     CmsServerModule?.clearSavedWebPlayback?.();
-  };
+  }, [savePlaybackIntent]);
   const recordPlaybackError = (source, error) => {
     const message = typeof error === 'string' ? error : error?.message || 'Playback failed.';
     CmsServerModule?.recordPlaybackError?.(source, message);
@@ -278,7 +317,7 @@ function App() {
     }
   };
 
-  const closeViewer = () => {
+  const closeViewer = useCallback(() => {
     markHomePlayback();
     setTimerEnabled(false);
     PDFRendererModule?.closeDocument?.().catch(() => {});
@@ -291,9 +330,9 @@ function App() {
     setRotation(0);
     setCleanMode(false);
     setFocusedControl(null);
-  };
+  }, [markHomePlayback]);
 
-  const stopAds = async (manual = true) => {
+  const stopAds = useCallback(async (manual = true) => {
     if (manual) { setAdsAutoSuppressed(true); markHomePlayback(); }
     setAdsActive(false);
     setAdsImage(null);
@@ -301,7 +340,7 @@ function App() {
     setAdsPdfPage(0);
     setAdsPdfPageCount(0);
     await PDFRendererModule?.closeDocument?.().catch(() => {});
-  };
+  }, [markHomePlayback]);
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -327,15 +366,13 @@ function App() {
       return true;
     });
     return () => backHandler.remove();
-    }, [adsActive, cleanMode, pdfUri, webPlayback]);
+    }, [adsActive, cleanMode, pdfUri, webPlayback, closeViewer, markHomePlayback, stopAds]);
 
   // Every library item points to app-private storage, so it survives source
   // picker permissions, app restarts, and TV reboots.
   useEffect(() => {
     let active = true;
-    const loadSavedPlaylist = CmsServerModule?.getSavedPlaylist
-      ? CmsServerModule.getSavedPlaylist()
-      : Promise.resolve([]);
+    const loadSavedPlaylist = Promise.resolve([]);
     const loadSettings = CmsServerModule?.getViewerSettings
       ? CmsServerModule.getViewerSettings()
       : Promise.resolve({ timerEnabled: false, timerSeconds: 5, rotation: 0, adsRotation: 0 });
@@ -345,8 +382,11 @@ function App() {
     const loadPlaybackIntent = CmsServerModule?.getLastPlaybackIntent
       ? CmsServerModule.getLastPlaybackIntent()
       : Promise.resolve(null);
-    Promise.all([loadSavedPlaylist, loadSettings, loadWebPlayback, loadPlaybackIntent])
-      .then(async ([items, settings, savedWebPlayback, rawIntent]) => {
+    const loadPublishedScreen = CmsServerModule?.getPublishedScreen
+      ? CmsServerModule.getPublishedScreen()
+      : Promise.resolve(null);
+    Promise.all([loadSavedPlaylist, loadSettings, loadWebPlayback, loadPlaybackIntent, loadPublishedScreen])
+      .then(async ([items, settings, savedWebPlayback, rawIntent, rawScreen]) => {
         if (!active) return;
         const saved = Array.from(items || []);
         playlistRef.current = saved;
@@ -360,29 +400,32 @@ function App() {
         setAdsRotation(savedAdsRotation);
         let intent = null;
         try { intent = rawIntent ? JSON.parse(rawIntent) : null; } catch (_) { intent = null; }
+        let screen = null;
+        try { screen = rawScreen ? JSON.parse(rawScreen) : null; } catch (_) { screen = null; }
+        if (screen?.version === 1 && Array.isArray(screen.sections) && screen.sections.length > 0) {
+          setPublishedScreen(screen);
+          setAdsAutoSuppressed(true);
+        }
         if (!intent && savedWebPlayback && ['web', 'youtube'].includes(savedWebPlayback.kind) && savedWebPlayback.url) {
           intent = { type: 'web', ...savedWebPlayback };
         }
-        if (intent && ['web', 'pdf', 'ads', 'home'].includes(intent.type)) {
+        if (intent?.type === 'pdf') {
+          intent = { type: 'home' };
+          savePlaybackIntent(intent);
+        }
+        if (intent && ['web', 'ads', 'home'].includes(intent.type)) {
           lastPlaybackIntentRef.current = intent;
         } else intent = null;
         if (intent?.type === 'web' && ['web', 'youtube'].includes(intent.kind) && intent.url) {
           const webRotation = ((Number(intent.rotation ?? savedWebPlayback?.rotation) || 0) % 360 + 360) % 360;
           setWebPlayback({ kind: intent.kind, url: intent.url, videoId: intent.videoId || '', rotation: webRotation });
           setAdsAutoSuppressed(true);
-      } else if (intent?.type === 'pdf' && saved.length > 0) {
-          const pdfRotation = ((Number(intent.rotation) || 0) % 360 + 360) % 360;
-          rotationRef.current = pdfRotation;
-          setRotation(pdfRotation);
-          setAdsAutoSuppressed(true);
-          await loadDocumentRef.current?.(Math.max(0, Math.min(saved.length - 1, Number(intent.index) || 0)), Math.max(0, Number(intent.page) || 0), saved);
         } else if (intent?.type === 'ads') {
           restoreAdsStateRef.current = intent;
           if (Number.isFinite(Number(intent.rotation))) setAdsRotation(((Number(intent.rotation) % 360) + 360) % 360);
         } else if (intent?.type === 'home') {
           setAdsAutoSuppressed(true);
         }
-        if (!intent && saved.length > 0) await loadDocumentRef.current?.(0, 0, saved);
       })
       .catch(() => {})
       .finally(() => {
@@ -393,7 +436,7 @@ function App() {
         }
       });
     return () => { active = false; };
-  }, []);
+  }, [savePlaybackIntent]);
 
   useEffect(() => {
     if (libraryReady) CmsServerModule?.savePlaylist?.(playlist);
@@ -477,7 +520,7 @@ function App() {
     scan();
     const interval = setInterval(scan, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [adsActive, adsAutoSuppressed, appAuthenticated, playbackIntentReady]);
+  }, [adsActive, adsAutoSuppressed, appAuthenticated, playbackIntentReady, stopAds]);
 
   // Immediate USB mount/unmount signal from Android. The 2-second settle time
   // lets slower TV firmware finish mounting before we ask for the Ads files;
@@ -497,7 +540,7 @@ function App() {
       }, 2000);
     });
     return () => subscription.remove();
-  }, [adsActive, adsAutoSuppressed, appAuthenticated, playbackIntentReady]);
+  }, [adsActive, adsAutoSuppressed, appAuthenticated, playbackIntentReady, stopAds]);
 
   const renderPage = async (pageIndex, pageRotation = rotation) => {
     setLoading(true);
@@ -548,55 +591,6 @@ function App() {
   };
 
   loadDocumentRef.current = loadDocument;
-
-  const openPdfs = async () => {
-    if (!FilePickerModule?.pickPDFs || !PDFRendererModule || !CmsServerModule?.importPdf) {
-      Alert.alert('Setup error', 'The multi-PDF picker is not available in this build.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const selectedUris = await FilePickerModule.pickPDFs();
-      const documents = [];
-      for (const uri of Array.from(selectedUris || [])) {
-        const imported = await CmsServerModule.importPdf(uri, fileNameFromUri(uri));
-        documents.push({ uri: imported.uri, name: imported.name, type: 'pdf' });
-      }
-      if (documents.length === 0) {
-        return;
-      }
-      playlistRef.current = documents;
-      setPlaylist(documents);
-      setCleanMode(true);
-      await loadDocument(0, 0, documents);
-    } catch (error) {
-      if (error.code !== 'CANCELLED') {
-        Alert.alert('Unable to select PDFs', error.message || 'Please select one or more PDF files.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const openLibraryMedia = async () => {
-    if (!FilePickerModule?.pickLibraryMedia) {
-      Alert.alert('Setup error', 'The image/video picker is not available in this build.');
-      return;
-    }
-    try {
-      const selected = await FilePickerModule.pickLibraryMedia();
-      const additions = Array.from(selected || []).filter((item) => item?.uri && ['image', 'video'].includes(item.type));
-      if (!additions.length) return;
-      const merged = [...playlistRef.current, ...additions];
-      playlistRef.current = merged; setPlaylist(merged); setTimerEnabled(false);
-      setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-      if (adsActive) await stopAds(false);
-      setAdsAutoSuppressed(true); setCleanMode(true);
-      await loadDocument(merged.length - additions.length, 0, merged);
-    } catch (error) {
-      if (error.code !== 'CANCELLED') Alert.alert('Unable to select media', error.message || 'Choose image or video files.');
-    }
-  };
 
   const nextSlide = async () => {
     if (loading) return;
@@ -654,35 +648,6 @@ function App() {
   const timerSecondsAction = (seconds) => {
     setTimerEnabled(false);
     setTimerSeconds(Math.max(1, Math.min(3600, Math.floor(Number(seconds)) || 5)));
-  };
-
-  const appendCmsPdf = async (item) => {
-    item.type = item.type || 'pdf';
-    const updatedPlaylist = [...playlistRef.current, item];
-    playlistRef.current = updatedPlaylist;
-    setPlaylist(updatedPlaylist);
-    CmsServerModule?.savePlaylist?.(updatedPlaylist);
-    if (!pdfUri) {
-      await loadDocument(0, 0, updatedPlaylist);
-    }
-  };
-
-  const clearLibrary = async () => {
-    if (lastPlaybackIntentRef.current?.type === 'pdf') markHomePlayback();
-    setTimerEnabled(false);
-    await PDFRendererModule?.closeDocument?.().catch(() => {});
-    await CmsServerModule?.clearLibrary?.();
-    playlistRef.current = [];
-    setPlaylist([]);
-    setDocumentIndex(0);
-    setPdfUri(null);
-    setPageImage(null);
-    setPage(0);
-    setPageCount(0);
-    rotationRef.current = 0;
-    setRotation(0);
-    setCleanMode(false);
-    setFocusedControl(null);
   };
 
   const showAd = async (index, source = adsPlaylist, rotationOverride = adsRotation, pageOverride = 0) => {
@@ -777,17 +742,6 @@ function App() {
   };
   scanAdsAfterAccessRef.current = scanAdsWithFallback;
 
-  const openSavedPdfViewer = async () => {
-    const saved = playlistRef.current;
-    if (!saved.length) throw new Error('The library is empty. Upload PDFs, images or videos first.');
-    // Choosing the PDF viewer explicitly must not be immediately overridden
-    // by the USB auto-play policy.
-    setAdsAutoSuppressed(true);
-    await stopAds(false);
-    setCleanMode(true);
-    await loadDocument(0, 0, saved);
-  };
-
   const chooseUsbAdsFolder = async () => {
     if (!FilePickerModule?.hasUsbAdsAccess) throw new Error('USB Ads storage access is unavailable in this build.');
     const allowed = await FilePickerModule.hasUsbAdsAccess();
@@ -821,14 +775,14 @@ function App() {
     await showAd(adsIndex - 1);
   };
 
-  const rotateAds = () => {
+  const rotateAds = useCallback(() => {
     const nextRotation = (adsRotation + 90) % 360;
     setAdsRotation(nextRotation);
     const currentAd = adsPlaylist[adsIndex];
     if (adsActive && currentAd) savePlaybackIntent({ type: 'ads', index: adsIndex, name: currentAd.name || '', uri: currentAd.uri || '', page: adsPdfPage, rotation: nextRotation });
-  };
+  }, [adsRotation, adsPlaylist, adsIndex, adsActive, adsPdfPage, savePlaybackIntent]);
 
-  const rotateWebPlayback = () => {
+  const rotateWebPlayback = useCallback(() => {
     if (!webPlayback) return;
     const currentRotation = Number.isFinite(Number(webPlayback.rotation)) ? Number(webPlayback.rotation) : 0;
     const nextRotation = (currentRotation + 90) % 360;
@@ -836,7 +790,7 @@ function App() {
     setWebPlayback(updated);
     CmsServerModule?.saveWebPlayback?.(updated.kind, updated.url, updated.videoId || '', nextRotation);
     savePlaybackIntent({ type: 'web', ...updated });
-  };
+  }, [webPlayback, savePlaybackIntent]);
 
   cmsCommandRef.current = async ({ id, type, payload }) => {
     if (!id) return;
@@ -853,7 +807,42 @@ function App() {
       // TV viewer. Unlock the TV UI before applying its command so a PDF loaded
       // from CMS is immediately visible instead of remaining behind login.
       setAppAuthenticated(true);
-      if (type === 'screenShareStart') {
+      if (type === 'screenStop') {
+        setPublishedScreen(null);
+        await CmsServerModule?.clearPublishedScreen?.();
+        setAdsAutoSuppressed(false);
+        savePlaybackIntent({ type: 'home' });
+      } else if (type === 'screenClearAndAds') {
+        setPublishedScreen(null);
+        await CmsServerModule?.clearPublishedScreen?.();
+        setWebPlayback(null);
+        CmsServerModule?.clearSavedWebPlayback?.();
+        await stopAds(false);
+        setAdsAutoSuppressed(false);
+        savePlaybackIntent({ type: 'home' });
+        await scanUsbAds();
+      } else if (type === 'publishScreen') {
+        const config = data.config;
+        if (!config || config.version !== 1 || !Array.isArray(config.sections) || config.sections.length < 1 || config.sections.length > 4) throw new Error('Screen layout must have 1 to 4 sections.');
+        config.sections.forEach((section) => {
+          if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty'].includes(section.type)) throw new Error('A section has an unsupported content type.');
+          ['x', 'y', 'width', 'height'].forEach((key) => { if (!Number.isFinite(Number(section[key])) || Number(section[key]) < 0 || Number(section[key]) > 100) throw new Error('Section positions and sizes must be between 0 and 100 percent.'); });
+          if (Number(section.width) < 1 || Number(section.height) < 1) throw new Error('Every section must be at least 1% wide and high.');
+          if (['web', 'youtube'].includes(section.type) && !/^https?:\/\//i.test(section.url || '')) throw new Error('Web and YouTube sections need a valid HTTP or HTTPS URL.');
+          if (section.type === 'media' && (!Array.isArray(section.items) || !section.items.length || section.items.length > 100 || section.items.some((item) => !item || !['image', 'video'].includes(item.type) || !/^file:\/\/\/storage\/emulated\/0\//i.test(item.url || '')))) throw new Error('Upload one to 100 image or video files for each media section.');
+        });
+        const nextScreen = { ...config, revision: String(config.revision || Date.now()) };
+        if (!CmsServerModule?.savePublishedScreen) throw new Error('TV screen storage is unavailable in this app version.');
+        await CmsServerModule.savePublishedScreen(JSON.stringify(nextScreen));
+        setPublishedScreen(nextScreen);
+        setSectionMediaIndexes({});
+        setSectionVideoCycles({});
+        setWebPlayback(null);
+        await stopAds(false);
+        await PDFRendererModule?.closeDocument?.().catch(() => {});
+        setPdfUri(null); setPageImage(null); setCleanMode(false);
+        savePlaybackIntent({ type: 'home' });
+      } else if (type === 'screenShareStart') {
         // The CMS browser owns capture permission. Unlock the TV viewer so it
         // can display incoming live video while retaining playback state below.
       } else if (type === 'previewStart') {
@@ -882,47 +871,13 @@ function App() {
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
         markHomePlayback();
-      } else if (type === 'uploadPdf' && data.uri) {
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        if (adsActive) await stopAds(false);
-        await appendCmsPdf({ uri: data.uri, name: data.name || fileNameFromUri(data.uri), type: 'pdf' });
-      } else if (type === 'uploadMedia' && data.uri && ['image', 'video'].includes(data.type)) {
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        if (adsActive) await stopAds(false);
-        const item = { uri: data.uri, name: data.name || fileNameFromUri(data.uri), type: data.type };
-        const updated = [...playlistRef.current, item];
-        playlistRef.current = updated; setPlaylist(updated); setAdsAutoSuppressed(true);
-        if (!pdfUri) await loadDocument(updated.length - 1, 0, updated);
       } else if (type === 'uploadAds' && data.uri) {
         // Rescan after every CMS upload. The scanner maintains the intended
         // source priority: pendrive Ads, public TV Ads, then CMS-saved Ads.
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
-      } else if (type === 'previous') {
-        if (!pdfUri) throw new Error('Open the library playlist before using Previous.');
-        await previousAction();
-      } else if (type === 'next') {
-        if (!pdfUri) throw new Error('Open the library playlist before using Next.');
-        await nextAction();
-      } else if (type === 'rotate' && webPlayback) {
-        rotateWebPlayback();
-      } else if (type === 'rotate' && pdfUri) {
-        await rotateAction();
-      } else if (type === 'fullscreen' && pdfUri) {
-        fullscreenAction();
-      } else if (type === 'timer') {
-        if (!pdfUri) throw new Error('Open the library playlist before turning on the timer.');
-        timerAction();
-      } else if (type === 'timerSeconds') {
-        timerSecondsAction(data.seconds);
       } else if (type === 'close') {
         closeViewer();
-      } else if (type === 'clearLibrary') {
-        await clearLibrary();
-      } else if (type === 'openPdf') {
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        if (adsActive) await stopAds(false);
-        await openSavedPdfViewer();
       } else if (type === 'adsScan') {
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
@@ -949,14 +904,7 @@ function App() {
         if (lastPlaybackIntentRef.current?.type === 'ads') markHomePlayback();
       } else if (type === 'reloadApp') {
         // Reload the app by restarting the activity
-        if (CmsServerModule?.reloadApp) {
-          CmsServerModule.reloadApp();
-        } else {
-          // Fallback: reload the bundle
-          if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            location.reload();
-          }
-        }
+        CmsServerModule?.reloadApp?.();
       } else if (type === 'adsForward') {
         if (!adsActive) throw new Error('USB Ads mode is not playing.');
         if (adsPlaylist[adsIndex]?.type !== 'video') throw new Error('Seek is only available for videos.');
@@ -1062,8 +1010,9 @@ function App() {
       adsIndex: adsIndex + 1,
       adsSeconds,
       adsRotation,
+      screenLayoutActive: Boolean(publishedScreen),
     });
-  }, [adsActive, adsIndex, adsPdfPage, adsPdfPageCount, adsPlaylist, adsRotation, adsSeconds, cleanMode, documentIndex, loading, page, pageCount, pdfUri, playlist, rotation, timerEnabled, timerSeconds, webPlayback]);
+  }, [adsActive, adsIndex, adsPdfPage, adsPdfPageCount, adsPlaylist, adsRotation, adsSeconds, cleanMode, documentIndex, loading, page, pageCount, pdfUri, playlist, publishedScreen, rotation, timerEnabled, timerSeconds, webPlayback]);
 
   // One timeout per displayed page gives every page its configured duration.
   useEffect(() => {
@@ -1148,7 +1097,7 @@ function App() {
       }
     });
     return () => subscription.remove();
-  }, [adsActive, adsIndex, adsPdfPage, adsPlaylist, adsRotation]);
+  }, [adsActive, adsIndex, adsPdfPage, adsPlaylist, adsRotation, rotateAds]);
 
   useEffect(() => {
     if (!webPlayback) return undefined;
@@ -1156,7 +1105,7 @@ function App() {
       if (Number(event?.eventKeyAction) === 0 && event?.eventType === 'down') rotateWebPlayback();
     });
     return () => subscription.remove();
-  }, [webPlayback]);
+  }, [webPlayback, rotateWebPlayback]);
 
   const stopTimerForManualAction = (action) => {
     setTimerEnabled(false);
@@ -1218,6 +1167,31 @@ function App() {
     );
   }
 
+  if (publishedScreen) {
+    const ticker = publishedScreen.ticker || {};
+    return (
+      <View style={styles.publishedStage}>
+        {publishedScreen.sections.map((section) => {
+          const box = { position: 'absolute', left: `${section.x}%`, top: `${section.y}%`, width: `${section.width}%`, height: `${section.height}%`, overflow: 'hidden', backgroundColor: section.background || '#000' };
+          const items = Array.isArray(section.items) && section.items.length
+            ? section.items
+            : ['image', 'video'].includes(section.type) && section.url
+              ? [{ type: section.type, url: section.url }]
+              : [];
+          const mediaIndex = items.length ? ((Number(sectionMediaIndexes[section.id]) || 0) % items.length + items.length) % items.length : 0;
+          const currentMedia = items[mediaIndex];
+          let content = null;
+          if (section.type === 'web' || section.type === 'youtube') content = <CmsWebPlayback key={`${publishedScreen.revision}-${section.id}`} playback={{ kind: section.type, url: section.url, videoId: section.videoId || '', rotation: 0 }} style={styles.publishedMedia} />;
+          else if (section.type === 'image' || (section.type === 'media' && currentMedia?.type === 'image')) content = <Image source={{ uri: currentMedia?.url || section.url }} style={styles.publishedMedia} resizeMode={section.fit || 'stretch'} />;
+          else if (section.type === 'video' || (section.type === 'media' && currentMedia?.type === 'video')) content = <AdsVideoView key={`${publishedScreen.revision}-${section.id}-${mediaIndex}-${sectionVideoCycles[section.id] || 0}`} style={styles.publishedMedia} source={currentMedia?.url || section.url} muted={section.muted !== false} onAdComplete={() => { if (items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} onAdError={(event) => { recordPlaybackError(`Screen section ${section.id}`, event?.nativeEvent?.message || 'Video playback failed.'); if (section.type === 'media' && items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); else setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} />;
+          else if (section.type === 'share' && cmsScreenSessionId) content = <ScreenShareReceiver sessionId={cmsScreenSessionId} style={styles.publishedMedia} />;
+          return <View key={section.id || section.index} style={box}>{content}</View>;
+        })}
+        <ScreenTicker ticker={ticker} width={screenWidth} />
+      </View>
+    );
+  }
+
   if (cmsScreenSessionId) {
     return (
       <View style={styles.adsScreen}>
@@ -1255,10 +1229,10 @@ function App() {
           <View style={styles.emptyAdsContainer}>
             <Text style={styles.emptyAdsTitle}>No Ads Found</Text>
             <Text style={styles.emptyAdsText}>To display ads, please follow these steps:</Text>
-            <Text style={styles.emptyAdsBullet}>• Connect a USB drive to your TV</Text>
-            <Text style={styles.emptyAdsBullet}>• Create a folder named "Ads" on the USB drive</Text>
-            <Text style={styles.emptyAdsBullet}>• Add images, videos, or PDF files to the Ads folder</Text>
-            <Text style={styles.emptyAdsBullet}>• The app will automatically detect and play the ads</Text>
+            <Text style={styles.emptyAdsBullet}>â€¢ Connect a USB drive to your TV</Text>
+            <Text style={styles.emptyAdsBullet}>â€¢ Create a folder named "Ads" on the USB drive</Text>
+            <Text style={styles.emptyAdsBullet}>â€¢ Add images, videos, or PDF files to the Ads folder</Text>
+            <Text style={styles.emptyAdsBullet}>â€¢ The app will automatically detect and play the ads</Text>
             <TouchableOpacity
               style={styles.emptyAdsButton}
               onPress={() => stopAds()}>
@@ -1307,95 +1281,6 @@ function App() {
     );
   }
 
-  if (pdfUri) {
-    const libraryItem = playlist[documentIndex];
-    const libraryType = libraryItem?.type || 'pdf';
-    const canGoPrevious = page > 0 || documentIndex > 0;
-    const canGoNext = page < pageCount - 1 || documentIndex < playlist.length - 1;
-    const quarterTurn = rotation === 90 || rotation === 270;
-    const mediaStage = {
-      width: quarterTurn ? screenHeight : screenWidth,
-      height: quarterTurn ? screenWidth : screenHeight,
-      position: 'absolute', top: (screenHeight - (quarterTurn ? screenWidth : screenHeight)) / 2,
-      left: (screenWidth - (quarterTurn ? screenHeight : screenWidth)) / 2,
-      transform: rotation ? [{ rotate: `${rotation}deg` }] : [],
-    };
-    const renderLibraryItem = () => {
-      if (libraryType === 'video') return <AdsVideoView
-        key={`library-video-${libraryItem.uri}-${documentIndex}`}
-        style={styles.pdfImage}
-        source={libraryItem.uri}
-        muted={false}
-        onAdComplete={() => nextSlideRef.current?.()}
-        onAdError={(event) => { recordPlaybackError('Library video', event?.nativeEvent?.message || libraryItem.name || 'Video playback failed.'); nextSlideRef.current?.(); }}
-      />;
-      if (libraryType === 'image') return pageImage ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null;
-      return pageImage && !loading ? <Image source={{ uri: pageImage }} style={styles.pdfImage} resizeMode="stretch" /> : null;
-    };
-    const viewerButton = (id, label, onPress, disabled = false) => (
-      <TouchableOpacity
-        key={id}
-        hasTVPreferredFocus={id === focusedControl}
-        accessible={true}
-        accessibilityLabel={label}
-        focusable={!disabled}
-        disabled={disabled}
-        style={[styles.control, focusedControl === id && styles.controlFocused, disabled && styles.controlDisabled]}
-        onFocus={() => setFocusedControl(id)}
-        onPress={onPress}>
-        <Text style={styles.controlText}>{label}</Text>
-      </TouchableOpacity>
-    );
-
-    if (cleanMode) {
-      return (
-        <TouchableOpacity
-          hasTVPreferredFocus={true}
-          activeOpacity={1}
-          style={styles.cleanViewer}
-          onPress={() => {
-            setCleanMode(false);
-          }}
-          accessibilityLabel="Show playlist controls">
-          {libraryType === 'pdf' ? renderLibraryItem() : <View style={[styles.libraryMediaStage, mediaStage]}>{renderLibraryItem()}</View>}
-          {loading ? <ActivityIndicator size="large" color="#fff" style={styles.loader} /> : null}
-          {cmsQr ? <Text style={styles.ipOverlay}>{cmsQr.url}</Text> : null}
-        </TouchableOpacity>
-      );
-    }
-
-    return (
-      <View style={styles.container}>
-        <View style={styles.viewerHeader}>
-          <View style={styles.headerText}>
-            <Text style={styles.filename} numberOfLines={1}>{playlist[documentIndex]?.name || fileNameFromUri(pdfUri)}</Text>
-            <Text style={styles.playlistInfo}>{libraryType.toUpperCase()} {documentIndex + 1} of {playlist.length}</Text>
-          </View>
-          {libraryType === 'pdf' ? <Text style={styles.pageInfo}>Page {page + 1} / {pageCount}</Text> : null}
-          {cmsQr ? <Image source={{ uri: cmsQr.base64 }} style={styles.cmsQr} accessibilityLabel={`CMS QR code: ${cmsQr.url}`} /> : null}
-        </View>
-        <View style={styles.viewer}>
-          {libraryType === 'pdf' ? renderLibraryItem() : <View style={[styles.libraryMediaStage, mediaStage]}>{renderLibraryItem()}</View>}
-          {loading ? <ActivityIndicator size="large" color="#fff" style={styles.loader} /> : null}
-          {cmsQr ? <Text style={styles.ipOverlay}>{cmsQr.url}</Text> : null}
-        </View>
-        <View style={styles.controlPanel}>
-          <Text style={styles.focusHint}>Remote focus: {focusedControl ? focusedControl.toUpperCase() : 'CONTROLS'}</Text>
-          <View style={styles.controls}>
-            {viewerButton('previous', 'Previous', previousAction, !canGoPrevious)}
-            {viewerButton('next', 'Next', nextAction, !canGoNext)}
-            {viewerButton('rotate', `Rotate ${rotation} deg`, rotateAction)}
-            {viewerButton('timer', timerEnabled ? 'Timer ON (Loop)' : 'Timer OFF', timerAction)}
-            {viewerButton('timerSet', `Timer ${timerSeconds}s`, () => timerSecondsAction(TIMER_VALUES[(TIMER_VALUES.indexOf(timerSeconds) + 1) % TIMER_VALUES.length]))}
-            {viewerButton('fullscreen', 'Full screen', fullscreenAction)}
-            {viewerButton('clear', 'Clear library', clearLibrary)}
-            {viewerButton('exit', 'Close', closeViewer)}
-          </View>
-        </View>
-      </View>
-    );
-  }
-
   const isLandscape = screenWidth > screenHeight;
 
   return (
@@ -1403,7 +1288,7 @@ function App() {
       <View style={[styles.content, isLandscape && styles.contentLandscape]}>
         <View style={[styles.homeMainSection, isLandscape && styles.homeMainSectionLandscape]}>
           {/* <Text style={[styles.title, isLandscape && styles.titleLandscape]}>NV PDF Viewer</Text> */}
-          <Text style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Select one or more PDF files</Text>
+          <Text style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Manage Ads or show a published screen from CMS</Text>
           {cmsQr ? (
             <View style={[styles.homeQrBlock, isLandscape && styles.homeQrBlockLandscape]}>
               <Image source={{ uri: cmsQr.base64 }} style={[styles.homeQr, isLandscape && styles.homeQrLandscape]} />
@@ -1412,16 +1297,6 @@ function App() {
           ) : null}
         </View>
         <View style={[styles.homeButtonSection, isLandscape && styles.homeButtonSectionLandscape]}>
-          <TouchableOpacity
-            accessible={true}
-            accessibilityLabel="Open library playlist"
-            hasTVPreferredFocus={homeFocused === 'pdf'}
-            focusable={true}
-            style={[styles.button, homeFocused === 'pdf' && styles.buttonFocused, isLandscape && styles.buttonLandscape]}
-            onFocus={() => setHomeFocused('pdf')}
-            onPress={() => (playlistRef.current.length ? openSavedPdfViewer() : openPdfs())}>
-            <Text style={styles.buttonText}>Open library</Text>
-          </TouchableOpacity>
           <TouchableOpacity
             accessible={true}
             accessibilityLabel="Start Ads scan"
@@ -1439,6 +1314,9 @@ function App() {
 }
 
 const styles = StyleSheet.create({
+  publishedStage: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
+  publishedMedia: { width: '100%', height: '100%' },
+  screenTicker: { position: 'absolute', left: 0, right: 0, minHeight: 40, justifyContent: 'center', paddingHorizontal: 16 },
   splashRoot: { flex: 1, overflow: 'hidden', backgroundColor: '#040916', alignItems: 'center' },
   splashStar: { position: 'absolute', borderRadius: 4, shadowOffset: { width: 0, height: 0 } },
   splashCardStage: { position: 'absolute', left: 0, alignSelf: 'center' },
