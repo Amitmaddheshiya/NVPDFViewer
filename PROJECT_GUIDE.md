@@ -89,7 +89,7 @@ The old separate CMS PDF & media library panel is not part of the current CMS fe
 - Starts web and YouTube playback on selected TVs.
 - Edits and publishes section layouts, global rotation, equal section sizing, ticker settings, and media playlists.
 - Starts and stops PC or Android phone screen sharing.
-- Browses and manages selected TV storage using the storage controls.
+- Browses and manages selected TV storage using the storage controls. The TV storage panel starts collapsed and opens from its heading; its open/closed preference is saved in the current browser profile.
 - Uses authenticated sessions and provides the TV's CA certificate download from the login page.
 
 ### Screen layout geometry

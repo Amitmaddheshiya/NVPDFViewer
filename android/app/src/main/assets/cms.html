@@ -832,6 +832,12 @@
     .library-subsection .panel-heading h2 { color: #c7b4ff; }
     .storage-subsection { border-top: 2px solid #58b8c5; }
     .storage-subsection .panel-heading h2 { color: #86dbe4; }
+    .storage-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; cursor: pointer; list-style: none; user-select: none; }
+    .storage-disclosure > summary::-webkit-details-marker { display: none; }
+    .storage-disclosure > summary::marker { content: ''; }
+    .storage-disclosure[open] > summary { margin-bottom: 12px; }
+    .storage-disclosure-chevron { display: inline-grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 1px solid color-mix(in srgb, #58b8c5 55%, var(--line)); border-radius: 8px; color: #167d8a; background: #f1fbfc; font-size: 18px; font-weight: 800; transition: transform .18s ease; }
+    .storage-disclosure[open] .storage-disclosure-chevron { transform: rotate(180deg); }
     #screenSections + .screen-layout-controls { margin-top: 0; padding-top: 0; border-top: 0; }
     .toast {
       top: max(14px, env(safe-area-inset-top));
@@ -1004,10 +1010,10 @@
       </div>
 
       <div class="column">
-        <section id="storagePanel" class="panel">
-          <div class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div></div>
+        <details id="storagePanel" class="panel storage-disclosure">
+          <summary class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div><span class="storage-disclosure-chevron" aria-hidden="true">⌄</span></summary>
           <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
-        </section>
+        </details>
         <section id="healthPanel" class="panel" aria-label="TV health and playback errors">
           <div class="panel-heading"><div><h2>TV health &amp; playback errors</h2><p>Live details for the selected TVs.</p></div></div>
           <div id="healthDevices" class="health-device-list"><div class="empty">Select a connected TV to view its health.</div></div>
@@ -1043,6 +1049,13 @@
       const screenDesignerPanel = document.querySelector('section[aria-label="Published screen layout"]');
       const adsPlaybackPanel = $('adsPlaybackPanel');
       const storagePanel = $('storagePanel');
+      const storagePanelOpenKey = 'nvCmsStoragePanelOpen';
+      if (storagePanel) {
+        try { storagePanel.open = localStorage.getItem(storagePanelOpenKey) === 'true'; } catch (_) { storagePanel.open = false; }
+        storagePanel.addEventListener('toggle', () => {
+          try { localStorage.setItem(storagePanelOpenKey, storagePanel.open ? 'true' : 'false'); } catch (_) { }
+        });
+      }
       if (screenDesignerPanel && adsPlaybackPanel && storagePanel) {
         const mainWorkspace = document.createElement('div');
         mainWorkspace.id = 'cmsMainWorkspace';
