@@ -87,12 +87,12 @@ The browser CMS does not render PDFs or directly change React state. It asks the
 
 1. Install and open NV PDF Viewer on the TV.
 2. Android 12+ begins with a brief animated NVPDF vector wordmark inside a blue system icon circle; the React Native startup splash then uses a dark starfield, a letter-by-letter NVPDF wordmark, and orbiting PDF, image, video, and live-screen cards while the app restores its saved playlist and settings. The React splash displays for at least 6.8 seconds (with an 8-second initialization failsafe).
-3. On first use, enter the numeric password in the TV login screen. The login validation is performed by the Android native module. After a successful first login, the accepted password is stored on that TV.
+3. On first use, enter the TV's IP-derived password, formatted as `NV` + the sum of its four IPv4 octets + `0`. The login validation is performed by the Android native module. After a successful first login, the accepted password is stored on that TV.
 4. After authentication, the app checks whether Ads storage access is enabled. If it is off, Android opens the app-specific **All files access** settings page directly, without an in-app prompt. The owner must switch on access there; apps cannot silently grant this special permission. When you return, the app checks again and starts an Ads scan automatically if permission was granted. If access stays off, the app does not reopen settings repeatedly during that session; choosing **Ads** opens the settings page again.
 5. The home screen shows a QR code and the TV's local CMS address.
 6. Use **Open library** to start the saved PDF/image/video playlist. If the library is empty, the app opens the PDF picker. Use **Ads** for the separate USB Ads player.
 
-The password entry accepts numbers only. The browser CMS uses the same native login validator as the TV app. A saved password survives normal app restarts and app updates; Android Clear Data or uninstall clears it.
+The TV and browser CMS accept the same `NV`-prefixed password. Older saved numeric passwords are migrated by adding `NV`; saved passwords survive normal app restarts and app updates. Android Clear Data or uninstall clears the saved password.
 
 ### Home screen
 
@@ -169,7 +169,7 @@ Supported extensions are PDF; JPG/JPEG, PNG, WEBP, GIF, BMP, HEIC; and MP4, M4V,
 ### TV and CMS authentication
 
 1. The React app asks `CmsServerModule.getSavedLoginPassword()` whether a password was accepted earlier. If so, the TV interface unlocks on launch.
-2. If no saved password exists, the user enters a numeric password in the TV app or browser CMS.
+2. If no saved password exists, the user enters the IP-derived `NV`-prefixed password in the TV app or browser CMS.
 3. Both login entry points call the same native `isLoginPasswordValid()` logic. The first accepted password is saved in app-private `SharedPreferences` and reused for future logins.
 4. A successful browser login creates a random CMS session token. The TV stores that token in app-private `SharedPreferences`; the browser stores it in per-TV `localStorage` and sends it as `X-CMS-TOKEN` with protected requests.
 5. A saved session survives TV app restarts and normal updates, so the same browser profile does not need the TV password again. Clearing browser site data loses the browser token; clearing the TV app's data or uninstalling it removes the TV-side token. The Disconnect action revokes that TV's token.

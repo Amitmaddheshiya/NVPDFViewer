@@ -99,13 +99,13 @@ The CMS preview and TV renderer both use the global screen rotation to transform
 
 ## Password and login
 
-There is no separate “create password” screen in the current flow. On a fresh app install or after Android app data is cleared, the first valid numeric code is derived from the TV's current local IPv4 address:
+There is no separate “create password” screen in the current flow. On a fresh app install or after Android app data is cleared, the first valid code is derived from the TV's current local IPv4 address:
 
 ```text
-code = (sum of the four IPv4 octets) followed by 0
+code = NV + (sum of the four IPv4 octets) + 0
 ```
 
-Example only: for `192.168.1.17`, `192 + 168 + 1 + 17 = 378`, so the first-login code is `3780`.
+Example only: for `192.168.1.17`, `192 + 168 + 1 + 17 = 378`, so the first-login code is `NV3780`.
 
 On the first successful login, the code is saved in app-private Android preferences. The same saved value is then used for the TV app login and browser CMS login. This means the first-login code is not recalculated on every later launch. Keep the TV connected to its local network while doing a first login so the app can determine its address.
 
@@ -113,13 +113,13 @@ To set it up:
 
 1. Open the TV app while the TV is connected to the intended Wi-Fi/Ethernet network.
 2. Read the TV's local IPv4 address from its network settings or the CMS address shown by the app.
-3. Add the four octets and append `0` as shown above.
-4. Enter the numeric result on the TV login screen or the CMS login page.
+3. Add the four octets, prepend `NV`, and append `0` as shown above.
+4. Enter the result on the TV login screen or the CMS login page. The prefix is accepted in either case, but the generated code uses uppercase `NV`.
 5. After it succeeds once, use that same code on both surfaces.
 
 To reset the first-login credential, Android **Clear storage / Clear data** for this app or uninstall/reinstall it. This also resets other app-private state, including the saved published layout and the app's private TLS identity. It does not mean USB files are erased. Do not clear app data solely to change a password unless you are prepared to restore the app's saved configuration. There is no in-product password rotation page in the current code.
 
-The browser CMS keeps a session token in that browser's local storage after login. Log out on shared PCs and avoid saving the code in a shared browser profile. The code is numeric and tied to the TV installation; treat it as a credential.
+Older saved numeric first-login codes are migrated by adding the `NV` prefix when the TV app reads or validates them. The browser CMS keeps a session token in that browser's local storage after login. Log out on shared PCs and avoid saving the code in a shared browser profile. The code is tied to the TV installation; treat it as a credential.
 
 ## Network addresses and ports
 
@@ -145,7 +145,7 @@ PC screen sharing uses the browser's `getDisplayMedia` API. Browsers require a s
 5. Close every Chrome window and restart Chrome so it reloads the trusted certificate store.
 6. Reopen the CMS HTTP login page and select **Open secure CMS**, or navigate directly to `https://TV-IP:18443/`.
 7. Confirm that the secure page opens without a privacy/certificate warning. Do not bypass a warning. If it still warns, verify the TV IP, certificate source, installation store, and whether Chrome was fully restarted.
-8. Sign in with the TV's saved numeric login code, select one or more online TVs, and click **Share PC screen**.
+8. Sign in with the TV's saved `NV`-prefixed login code, select one or more online TVs, and click **Share PC screen**.
 9. In Chrome's chooser, select a screen, window, or tab and click **Share**. Leave the CMS tab open while sharing.
 10. Use **Stop sharing** in the CMS or stop the browser capture from its sharing indicator.
 
@@ -319,7 +319,7 @@ The project also has a `test` script, but add/run tests when the change requires
 | Symptom | Checks |
 | --- | --- |
 | CMS page does not open | Confirm app is running, read the current TV IP, check port `8081` or `18443`, and verify PC/TV share a reachable LAN. |
-| Login rejects code | Use the saved code from the first successful login. If app data was cleared, recompute from the TV's current IPv4. Avoid changing networks during first login. |
+| Login rejects code | Use the saved `NV`-prefixed code from the first successful login. If app data was cleared, recompute `NV` + the sum of the TV's current IPv4 octets + `0`. Avoid changing networks during first login. |
 | CMS does not discover TV | Try the TV's known IP, disable guest/client-isolated Wi-Fi, check multicast/firewall, and press Refresh list. |
 | HTTPS certificate warning persists | Confirm certificate came from the intended TV, import into Windows Current User → Trusted Root Certification Authorities, close all Chrome processes, restart, and use that TV's current IP on `18443`. Never bypass the warning. |
 | PC share button reports insecure context | Open the HTTPS CMS after installing/trusting the certificate. The HTTP page is not a secure context for `getDisplayMedia`. |
@@ -337,7 +337,7 @@ The project also has a `test` script, but add/run tests when the change requires
 - A multi-TV operation can partially succeed. Read each device result and retry failed TVs; there is no distributed rollback.
 - Uploaded section files can remain on TV storage after a CMS draft playlist is cleared or a section is removed. Periodically inspect TV storage and clean unused files.
 - Boot receivers request app launch, but TV firmware can block background launches. Verify on the exact hardware and enable OEM auto-start/Home settings if needed.
-- First-login password is a local numeric bootstrap code; the project currently has no password-change UI. Changing it safely needs a designed credential rotation flow, not just clearing app data.
+- First-login password is a local IP-derived bootstrap code with an `NV` prefix; the project currently has no password-change UI. Changing it safely needs a designed credential rotation flow, not just clearing app data.
 - `App.js` and `cms.html` include large feature surfaces. Avoid broad unrelated edits. Keep command schemas, state persistence, media path validation, and rotation mapping synchronized.
 - Keep private data out of docs and commits: passwords, session tokens, TLS private keys, release keystores, and real-device credentials.
 

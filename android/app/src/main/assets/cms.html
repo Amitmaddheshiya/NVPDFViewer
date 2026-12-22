@@ -974,7 +974,7 @@
       <img src="/api/qr.png" alt="TV CMS address QR code">
       <div id="loginHost" class="address"></div>
       <form id="loginForm">
-        <input id="password" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter password" required>
+        <input id="password" type="password" inputmode="text" autocapitalize="characters" autocomplete="current-password" placeholder="Enter password" required>
         <button class="primary" type="submit">Sign in</button>
       </form>
       <div id="loginMessage" class="status-strip" role="status"></div>
@@ -1442,7 +1442,7 @@
           const passwordField = $('password');
           if (!passwordField) throw new Error('The login password field is missing. Reload the CMS page and try again.');
           const password = passwordField.value.trim();
-          if (!/^\d+$/.test(password)) throw new Error('Enter a numeric password.');
+          if (!/^NV\d+$/i.test(password)) throw new Error('Enter the password starting with NV.');
           const data = await fetch(api + 'login', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ password }),
@@ -1542,7 +1542,7 @@
             const form = document.createElement('form'); form.className = 'connect-form'; form.autocomplete = 'off';
             // Keep this as a text field with password masking so browser password
             // managers do not mistake every TV's device code for the CMS login.
-            const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.name = `tv-device-code-${device.id}`; input.style.webkitTextSecurity = 'disc'; input.spellcheck = false; input.placeholder = 'This TV’s password'; input.setAttribute('aria-label', `Password for ${deviceLabel(device)}`); input.setAttribute('data-1p-ignore', 'true'); input.setAttribute('data-lpignore', 'true'); input.setAttribute('data-bwignore', 'true'); input.required = true;
+            const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'text'; input.autocapitalize = 'characters'; input.autocomplete = 'off'; input.name = `tv-device-code-${device.id}`; input.style.webkitTextSecurity = 'disc'; input.spellcheck = false; input.placeholder = 'This TV’s password'; input.setAttribute('aria-label', `Password for ${deviceLabel(device)}`); input.setAttribute('data-1p-ignore', 'true'); input.setAttribute('data-lpignore', 'true'); input.setAttribute('data-bwignore', 'true'); input.required = true;
             const connect = document.createElement('button'); connect.className = 'primary'; connect.type = 'submit'; connect.textContent = 'Connect';
             input.dataset.peerPasswordFor = device.id;
             form.append(input, connect);

@@ -1272,8 +1272,10 @@ function App() {
           ) : null}
           <TextInput
             value={appPassword}
-            onChangeText={(value) => { setAppPassword(value.replace(/[^0-9]/g, '')); setLoginError(''); }}
-            keyboardType="numeric"
+            onChangeText={(value) => { setAppPassword(value.toUpperCase().replace(/[^A-Z0-9]/g, '')); setLoginError(''); }}
+            keyboardType="default"
+            autoCapitalize="characters"
+            autoCorrect={false}
             secureTextEntry={true}
             placeholder="Enter Password"
             placeholderTextColor="#98A6B9"

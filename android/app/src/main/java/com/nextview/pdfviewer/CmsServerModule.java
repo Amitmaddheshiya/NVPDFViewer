@@ -585,9 +585,8 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     @ReactMethod
     public void getSavedLoginPassword(Promise promise) {
         try {
-            String savedPassword = reactContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .getString(APP_LOGIN_PASSWORD_KEY, null);
+            String savedPassword = getSavedOrMigrateLoginPassword(
+                    reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
             promise.resolve(savedPassword);
         } catch (Exception error) {
             promise.reject("LOGIN_PASSWORD_ERROR", error.getMessage(), error);
@@ -595,10 +594,12 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     private boolean isLoginPasswordValid(String password) throws IOException {
-        String enteredPassword = password == null ? "" : password;
+        String enteredPassword = password == null ? "" : password.trim();
+        if (enteredPassword.regionMatches(true, 0, "NV", 0, 2))
+            enteredPassword = "NV" + enteredPassword.substring(2);
         android.content.SharedPreferences prefs = reactContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String savedPassword = prefs.getString(APP_LOGIN_PASSWORD_KEY, null);
+        String savedPassword = getSavedOrMigrateLoginPassword(prefs);
 
         // The first successful login is retained for future logins in both the
         // TV app and browser CMS.
@@ -614,7 +615,16 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
         if (octets.length != 4) throw new IOException("Unable to verify login password");
         int sum = 0;
         for (String octet : octets) sum += Integer.parseInt(octet);
-        return sum + "0";
+        return "NV" + sum + "0";
+    }
+
+    private String getSavedOrMigrateLoginPassword(android.content.SharedPreferences prefs) {
+        String savedPassword = prefs.getString(APP_LOGIN_PASSWORD_KEY, null);
+        if (savedPassword != null && savedPassword.matches("\\d+")) {
+            savedPassword = "NV" + savedPassword;
+            prefs.edit().putString(APP_LOGIN_PASSWORD_KEY, savedPassword).apply();
+        }
+        return savedPassword;
     }
 
     private String localIpAddress() throws IOException {
