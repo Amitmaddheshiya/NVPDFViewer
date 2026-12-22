@@ -9,6 +9,7 @@ import {
   Alert,
   BackHandler,
   DeviceEventEmitter,
+  Easing,
   Image,
   NativeModules,
   StyleSheet,
@@ -201,22 +202,50 @@ function StartupSplash({ width, height }) {
 
 function ScreenTicker({ ticker, width }) {
   const travel = useRef(new Animated.Value(0)).current;
-  const [textWidth, setTextWidth] = useState(width);
+  const [measuredTextWidth, setMeasuredTextWidth] = useState(0);
+  const text = String(ticker?.text || '');
+  const size = Math.max(12, Math.min(72, Number(ticker?.fontSize) || 28));
+  const estimatedTextWidth = Math.max(40, text.length * size * 0.65);
+  const textWidth = measuredTextWidth || estimatedTextWidth;
+  const gap = Math.max(32, size * 1.5);
+  const cycleWidth = textWidth + gap;
+  const copyCount = Math.ceil(width / cycleWidth) + 2;
   useEffect(() => {
     travel.stopAnimation();
     travel.setValue(0);
     if (!ticker?.enabled || !ticker?.text || ticker.animate === false) return undefined;
-    const duration = Math.max(6000, Math.min(60000, Number(ticker.speedMs) || 18000));
-    const loop = Animated.loop(Animated.timing(travel, { toValue: 1, duration, useNativeDriver: true }));
+    const crossingDuration = Math.max(6000, Math.min(60000, Number(ticker.speedMs) || 18000));
+    const distancePerCycle = cycleWidth;
+    const totalDistance = Math.max(1, width + textWidth);
+    const duration = Math.max(1000, crossingDuration * distancePerCycle / totalDistance);
+    const loop = Animated.loop(Animated.timing(travel, {
+      toValue: 1,
+      duration,
+      easing: Easing.linear,
+      useNativeDriver: true,
+      isInteraction: false,
+    }));
     loop.start();
     return () => loop.stop();
-  }, [ticker?.enabled, ticker?.text, ticker?.speedMs, ticker?.animate, width, travel]);
+  }, [ticker?.enabled, ticker?.text, ticker?.speedMs, ticker?.animate, width, textWidth, cycleWidth, travel]);
   if (!ticker?.enabled || !String(ticker?.text || '').trim()) return null;
   const animate = ticker.animate !== false;
-  const size = Math.max(12, Math.min(72, Number(ticker.fontSize) || 28));
   const height = Math.max(40, Math.ceil(size * 1.5));
-  const x = travel.interpolate({ inputRange: [0, 1], outputRange: [width, -Math.max(width, textWidth)] });
-  return <View pointerEvents="none" style={[styles.screenTicker, ticker.position === 'top' ? { top: 0 } : { bottom: 0 }, { height, backgroundColor: ticker.background || '#000000CC' }]}><Animated.Text onLayout={(event) => setTextWidth(event.nativeEvent.layout.width)} numberOfLines={1} style={{ width: animate ? Math.max(width, String(ticker.text).length * size * 0.65) : '100%', alignSelf: 'stretch', textAlign: animate ? 'left' : 'center', color: ticker.color || '#FFFFFF', fontSize: size, lineHeight: Math.ceil(size * 1.2), fontWeight: ticker.bold ? 'bold' : 'normal', transform: animate ? [{ translateX: x }] : [] }}>{ticker.text}</Animated.Text></View>;
+  const x = travel.interpolate({ inputRange: [0, 1], outputRange: [0, -cycleWidth] });
+  const textStyle = { flexShrink: 0, color: ticker.color || '#FFFFFF', fontSize: size, lineHeight: Math.ceil(size * 1.2), fontWeight: ticker.bold ? 'bold' : 'normal' };
+  return (
+    <View pointerEvents="none" style={[styles.screenTicker, ticker.position === 'top' ? { top: 0 } : { bottom: 0 }, { height, backgroundColor: ticker.background || '#000000CC' }]}>
+      {animate ? (
+        <Animated.View renderToHardwareTextureAndroid style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: cycleWidth * copyCount, flexDirection: 'row', alignItems: 'center', transform: [{ translateX: x }] }}>
+          {Array.from({ length: copyCount }, (_, index) => (
+            <Text key={`ticker-copy-${index}`} onLayout={index === 0 ? (event) => { const nextWidth = event.nativeEvent.layout.width; if (Math.abs(nextWidth - gap - measuredTextWidth) > 1) setMeasuredTextWidth(Math.max(1, nextWidth - gap)); } : undefined} numberOfLines={1} style={[textStyle, { paddingRight: gap }]}>{text}</Text>
+          ))}
+        </Animated.View>
+      ) : (
+        <Text numberOfLines={1} style={[textStyle, { width: '100%', flexShrink: 1, textAlign: 'center' }]}>{text}</Text>
+      )}
+    </View>
+  );
 }
 
 function rotateSectionFrame(section, rotation) {

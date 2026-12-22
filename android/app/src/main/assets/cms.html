@@ -1056,7 +1056,7 @@
         <label>Scroll time in seconds<input id="screenTickerSpeed" type="number" min="6" max="60" value="18" aria-label="Ticker travel time in seconds"></label>
         <label>Text color<input id="screenTickerColor" type="color" value="#ffffff" aria-label="Ticker text color"></label>
         <label>Background color<input id="screenTickerBackground" type="color" value="#111111" aria-label="Ticker background color"></label>
-        <label class="check-control"><input id="screenTickerStopped" type="checkbox"> Stop animation (static)</label>
+        <label class="check-control"><input id="screenTickerStopped" type="checkbox" checked> Stop animation (static)</label>
         <label class="check-control"><input id="screenTickerBold" type="checkbox"> Bold text</label>
         </div>
       </div>
@@ -2145,7 +2145,7 @@
         $('screenTickerSpeed').value = '18';
         $('screenTickerColor').value = '#ffffff';
         $('screenTickerBackground').value = '#111111';
-        $('screenTickerStopped').checked = false;
+        $('screenTickerStopped').checked = true;
         $('screenTickerBold').checked = false;
         $('screenPublishStatus').textContent = 'No published layout. Default Section 1 is ready.';
         localStorage.removeItem('nvCmsScreenDraft');
