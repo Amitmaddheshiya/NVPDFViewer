@@ -956,6 +956,24 @@
       overflow-wrap: anywhere;
       text-align: center;
     }
+    #screenSections .screen-section-media-progress {
+      grid-column: 1 / -1;
+      width: 100%;
+      height: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--bg) 76%, var(--panel2));
+    }
+    #screenSections .screen-section-media-progress-fill {
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent), var(--good));
+      transition: width .12s linear;
+    }
+    #screenSections .screen-section-media-progress.error .screen-section-media-progress-fill { background: var(--bad); }
+    #screenSections .screen-section-media-status.error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
     @media (max-width: 480px) {
       #screenSections .screen-section-editor > .screen-section-media-actions {
         grid-template-columns: minmax(0, 1fr);
@@ -1154,6 +1172,7 @@
       let selectedIds = new Set(readArray(SELECTED_KEY));
       let statuses = {};
       let busy = false;
+      let screenMediaUploads = 0;
       let screenEditorRotation = 0;
       let refreshing = false;
       let toastTimer = null;
@@ -1168,6 +1187,13 @@
       let devicePreview = null;
       let liveDevicePreview = null;
       let currentDeviceId = '';
+
+      function updateScreenPublishAvailability() {
+        const button = $('publishScreenButton');
+        if (!button) return;
+        button.disabled = busy || screenMediaUploads > 0;
+        button.title = screenMediaUploads > 0 ? 'Wait for screen media uploads to finish before publishing.' : '';
+      }
 
       function readObject(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
       function readArray(key) { try { return JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { return []; } }
@@ -1926,6 +1952,7 @@
         } finally {
           busy = false;
           document.querySelectorAll('button[data-command],#setAdsSecondsButton,#publishScreenButton,#screenModeToggle,#screenRotateButton,#clearPublishAdsButton').forEach((button) => { button.disabled = false; });
+          updateScreenPublishAvailability();
         }
       }
 
@@ -2013,43 +2040,76 @@
         const mediaActions=document.createElement('div'); mediaActions.className='screen-section-media-actions';
         const upload=document.createElement('button'); upload.type='button'; upload.textContent='Upload to selected TVs';
         const clearMedia=document.createElement('button'); clearMedia.type='button'; clearMedia.textContent='Clear playlist'; clearMedia.className='danger';
+        const mediaProgress=document.createElement('div'); mediaProgress.className='screen-section-media-progress hidden'; mediaProgress.setAttribute('role','progressbar'); mediaProgress.setAttribute('aria-label','Screen media upload progress'); mediaProgress.setAttribute('aria-valuemin','0'); mediaProgress.setAttribute('aria-valuemax','100'); mediaProgress.setAttribute('aria-valuenow','0');
+        const mediaProgressFill=document.createElement('div'); mediaProgressFill.className='screen-section-media-progress-fill'; mediaProgress.append(mediaProgressFill);
         const mediaStatus=document.createElement('span'); mediaStatus.className='muted screen-section-media-status';
-        mediaActions.append(upload,clearMedia,mediaStatus); card.append(mediaActions);
+        mediaActions.append(upload,clearMedia,mediaProgress,mediaStatus); card.append(mediaActions);
         const refreshMedia=()=>{ const isMedia=type.value==='media'; urlLabel.classList.toggle('hidden',isMedia); mediaLabel.classList.toggle('hidden',!isMedia); mediaActions.classList.toggle('hidden',!isMedia); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist`; clearMedia.disabled=!card._mediaItems.length; };
         refreshMedia();
         clearMedia.addEventListener('click',()=>{card._mediaItems=[];refreshMedia();refreshLiveControls();localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));notify('This section playlist was cleared.');});
         upload.addEventListener('click',async()=>{
+          if(busy) return notify('Wait for the current CMS action to finish before uploading screen media.',true);
           const picked=[...files.files]; if(!picked.length) return notify('Choose one or more image or video files first.',true);
           const valid=/\.(jpg|jpeg|png|webp|gif|bmp|heic|mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i;
           if(picked.some((file)=>!valid.test(file.name))) return notify('Only supported image and video files can be added.',true);
           let targets; try{targets=requireTargets();}catch(error){return notify(error.message,true);}
+          let uploadCounted=false; let uploadSucceeded=false;
           upload.disabled=true; mediaStatus.textContent='Preparing TV folders…';
           try{
+            clearMedia.disabled=true; files.disabled=true; type.disabled=true;
+            const removeButton=card.querySelector('.screen-section-remove'); if(removeButton) removeButton.disabled=true;
+            mediaStatus.classList.remove('error'); mediaProgress.classList.remove('hidden','error'); mediaProgressFill.style.width='0%'; mediaProgress.setAttribute('aria-valuenow','0');
+            screenMediaUploads++; uploadCounted=true; updateScreenPublishAvailability();
             const folder=`NVScreenMedia/${card.dataset.sectionId.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
             const uploadItems=picked.map((file,i)=>{const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)||`media-${i}`;const storedName=`${Date.now()}-${i}-${safe}`;return {file,storedName,type:/\.(mp4|m4v|webm|3gp|mkv|avi|mov|mpeg|ts)$/i.test(storedName)?'video':'image'};});
-            for(const device of targets){
+            const totalBytes=Math.max(1,picked.reduce((sum,file)=>sum+file.size,0)*targets.length);
+            let completedBytes=0;
+            for(let deviceIndex=0;deviceIndex<targets.length;deviceIndex++){
+              const device=targets[deviceIndex];
+              mediaStatus.textContent=`Preparing TV folders (${deviceIndex+1}/${targets.length}) - ${deviceLabel(device)}...`;
               const root=await request(device,'storage/list?path=',{});
               if(!root.items.some((item)=>item.folder&&item.name==='NVScreenMedia')) await request(device,'storage/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',path:'',name:'NVScreenMedia'})});
               const parent=await request(device,'storage/list?path='+encodeURIComponent('NVScreenMedia'),{});
               const folderName=folder.split('/').pop();
               if(!parent.items.some((item)=>item.folder&&item.name===folderName)) await request(device,'storage/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',path:'NVScreenMedia',name:folderName})});
-              for(const entry of uploadItems){
+              for(let fileIndex=0;fileIndex<uploadItems.length;fileIndex++){
+                const entry=uploadItems[fileIndex];
                 const {file,storedName}=entry;
                 const form=new FormData(); form.append('filename',storedName); form.append('file',file,storedName);
-                await xhrUpload(device,'storage/upload?path='+encodeURIComponent(folder),form,()=>{});
+                const updateProgress=(loaded,total)=>{
+                  const ratio=total>0?Math.max(0,Math.min(1,loaded/total)):0;
+                  const percent=Math.min(100,Math.round(((completedBytes+file.size*ratio)/totalBytes)*100));
+                  mediaProgressFill.style.width=`${percent}%`; mediaProgress.setAttribute('aria-valuenow',String(percent));
+                  mediaStatus.textContent=`TV ${deviceIndex+1}/${targets.length} - File ${fileIndex+1}/${picked.length} - ${Math.round(ratio*100)}% - ${deviceLabel(device)}`;
+                };
+                updateProgress(0,1);
+                await xhrUpload(device,'storage/upload?path='+encodeURIComponent(folder),form,updateProgress);
+                completedBytes+=file.size;
+                const percent=Math.min(100,Math.round((completedBytes/totalBytes)*100)); mediaProgressFill.style.width=`${percent}%`; mediaProgress.setAttribute('aria-valuenow',String(percent));
               }
+              mediaStatus.textContent=`Verifying uploaded files on TV ${deviceIndex+1}/${targets.length} - ${deviceLabel(device)}...`;
               const uploaded=await request(device,'storage/list?path='+encodeURIComponent(folder),{});
               const uploadedNames=new Set(uploaded.items.filter((item)=>!item.folder).map((item)=>item.name));
               const missing=uploadItems.find((item)=>!uploadedNames.has(item.storedName));
               if(missing) throw new Error(`${missing.storedName} did not appear in storage on ${deviceLabel(device)} after upload.`);
             }
             card._mediaItems.push(...uploadItems.map((entry)=>({type:entry.type,name:entry.storedName,url:'file:///storage/emulated/0/'+folder.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(entry.storedName)})));
-            files.value=''; refreshMedia(); refreshLiveControls(); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft())); notify(`Uploaded ${picked.length} file${picked.length===1?'':'s'} to ${targets.length} TV${targets.length===1?'':'s'}.`);
-          }catch(error){mediaStatus.textContent='Upload incomplete';notify(error.message||'Could not upload screen media.',true);}finally{upload.disabled=false;}
+            files.value=''; refreshMedia(); refreshLiveControls(); localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));
+            mediaProgress.classList.add('hidden'); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist - Uploaded to ${targets.length} TV${targets.length===1?'':'s'}; publish to apply.`;
+            uploadSucceeded=true;
+            notify(`Uploaded ${picked.length} file${picked.length===1?'':'s'} to ${targets.length} TV${targets.length===1?'':'s'}.`);
+          }catch(error){mediaProgress.classList.add('error');mediaStatus.classList.add('error');mediaStatus.textContent='Upload incomplete. '+(error.message||'Could not upload screen media.');notify(error.message||'Could not upload screen media.',true);}finally{
+            upload.disabled=false; files.disabled=false; type.disabled=false;
+            const removeButton=card.querySelector('.screen-section-remove'); if(removeButton) removeButton.disabled=false;
+            refreshMedia();
+            if(mediaStatus.classList.contains('error')) mediaStatus.textContent='Upload incomplete. Check the error message and retry.';
+            else if(uploadSucceeded) mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist - Uploaded to ${targets.length} TV${targets.length===1?'':'s'}; publish to apply.`;
+            if(uploadCounted) screenMediaUploads=Math.max(0,screenMediaUploads-1); updateScreenPublishAvailability();
+          }
         });
         const coords = {};
         [['x','Left %',0],['y','Top %',0],['width','Width %',100],['height','Height %',100]].forEach(([key,label,fallback]) => { const input=document.createElement('input'); input.type='number'; input.min='0'; input.max='100'; input.step='0.1'; input.value=Number.isFinite(Number(section[key])) ? section[key] : fallback; input.className=`screen-section-${key}`; input.setAttribute('aria-label',label); coords[key]=input; row(label,input); });
-        const remove=document.createElement('button'); remove.type='button'; remove.textContent='Remove section'; remove.addEventListener('click',()=>{ if ($('screenSections').children.length > 1) { card.remove(); renderLayoutPreview(); } else notify('Keep at least one section.', true); }); card.append(remove);
+        const remove=document.createElement('button'); remove.type='button'; remove.className='screen-section-remove'; remove.textContent='Remove section'; remove.addEventListener('click',()=>{ if ($('screenSections').children.length > 1) { card.remove(); renderLayoutPreview(); } else notify('Keep at least one section.', true); }); card.append(remove);
         const liveControls=document.createElement('div'); liveControls.className='screen-section-live-controls';
         const previous=document.createElement('button'); previous.type='button'; previous.textContent='Previous ad';
         const next=document.createElement('button'); next.type='button'; next.textContent='Next ad';
@@ -2230,6 +2290,7 @@
       window.addEventListener('resize', syncScreenSectionViewport);
       requestAnimationFrame(syncScreenSectionViewport);
       $('publishScreenButton').addEventListener('click',async()=>{
+        if(screenMediaUploads>0) return notify('Wait for screen media uploads to finish before publishing.',true);
         const config=getScreenDraft();
         try {
           if(!config.sections.length||config.sections.length>4) throw new Error('Use one to four sections.');
