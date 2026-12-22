@@ -35,6 +35,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.security.SecureRandom;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.UUID;
@@ -62,6 +63,7 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     // clears it on either Clear data or uninstall, which restores first-login
     // password validation on the next launch.
     private static final String APP_LOGIN_PASSWORD_KEY = "app_login_password";
+    private static final String DISPLAY_DEVICE_ID_KEY = "display_device_id";
     private static final String PLAYLIST_KEY = "playlist";
     private static final String TIMER_ENABLED_KEY = "timer_enabled";
     private static final String TIMER_SECONDS_KEY = "timer_seconds";
@@ -188,6 +190,27 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             promise.resolve(deviceSnapshot().optBoolean("discoveryAvailable", false));
         } catch (Exception error) {
             promise.reject("DEVICE_DISCOVERY_ERROR", error.getMessage(), error);
+        }
+    }
+
+    /** Returns a stable, display-only dummy TV identifier (12 digits + 2 letters). */
+    @ReactMethod
+    public void getDisplayDeviceId(Promise promise) {
+        try {
+            android.content.SharedPreferences preferences = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String id = preferences.getString(DISPLAY_DEVICE_ID_KEY, null);
+            if (id == null || !id.matches("NVTV-\\d{12}[A-Z]{2}")) {
+                SecureRandom random = new SecureRandom();
+                StringBuilder generated = new StringBuilder("NVTV-");
+                for (int index = 0; index < 12; index++) generated.append(random.nextInt(10));
+                generated.append((char) ('A' + random.nextInt(26)));
+                generated.append((char) ('A' + random.nextInt(26)));
+                id = generated.toString();
+                preferences.edit().putString(DISPLAY_DEVICE_ID_KEY, id).apply();
+            }
+            promise.resolve(id);
+        } catch (Exception error) {
+            promise.reject("DISPLAY_DEVICE_ID_ERROR", error.getMessage(), error);
         }
     }
 

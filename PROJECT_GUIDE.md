@@ -71,6 +71,7 @@ The ticker supports enabled/disabled, top/bottom placement, message, text size, 
 
 ### TV player
 
+- The APK home screen keeps the CMS QR code/URL and Ads button, adds a responsive animated starfield, and displays a locally generated dummy ID in `NVTV-` + 12 digits + 2 uppercase letters format. The ID is saved in app-private preferences and stays stable for that install; it is display-only and is separate from LAN discovery identity and login credentials. Clearing app data or reinstalling creates another ID.
 - Displays imported PDFs and saved PDF playlists with page controls and timer options.
 - Plays image, video, and PDF content from Ads playlists. Video advances at the end; image/PDF pages use the configured duration.
 - Searches USB volumes for an `Ads` folder, and can also use the TV's internal `/storage/emulated/0/Ads` folder. CMS-uploaded Ads are copied to the TV's Ads storage. The Ads player is separate from the published screen editor.
@@ -236,10 +237,10 @@ After installing a new APK or changing persistence code, test on the actual targ
 
 | File | Responsibility | Change here when… |
 | --- | --- | --- |
-| `App.js` | React Native TV UI, playback state, ticker, published layout renderer, CMS command handling, boot-time state restoration, player error reporting | Changing TV playback, layout rendering, playback actions, control behavior, or the JS side of a CMS command. |
+| `App.js` | React Native TV UI, responsive home screen/starfield, playback state, ticker, published layout renderer, CMS command handling, boot-time state restoration, player error reporting | Changing TV home UI, playback, layout rendering, playback actions, control behavior, or the JS side of a CMS command. |
 | `android/app/src/main/assets/cms.html` | Entire CMS interface, responsive layout, browser-side validation, draft editor, command requests, device polling, PC/mobile share startup | Changing CMS controls, labels, forms, responsive layout, client validation, or share start UX. |
 | `CmsHttpServer.java` | HTTP/HTTPS routes, auth-protected APIs, uploads, screen-share signaling/bootstrap, command request/ack, status and storage endpoints | Adding or changing CMS API routes or server-side validation. Keep the secure and HTTP behavior intentional. |
-| `CmsServerModule.java` | Server startup, auth handler, device discovery integration, command outbox, preference storage, React Native bridge methods | Changing native-to-JS bridge, persistent state, server setup, or password validation. |
+| `CmsServerModule.java` | Server startup, auth handler, device discovery integration, command outbox, preference storage, display-only dummy device ID, React Native bridge methods | Changing native-to-JS bridge, persistent state, server setup, displayed dummy ID, or password validation. |
 | `CmsTlsIdentity.java` | Local CA, per-IP TLS certificate, persisted key store | Changing TLS issuance or certificate lifecycle. Never expose the private key. |
 | `DeviceDiscoveryManager.java` | LAN discovery, identity, device status and heartbeat | Changing discovery, online/offline tracking, device identity, or host metadata. |
 | `FilePickerModule.java` | PDF/file picking and Ads scan/storage | Changing supported local media, USB scan, folder paths, or Ads cleanup. |

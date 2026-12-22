@@ -891,6 +891,79 @@
       background: color-mix(in srgb, #3279ba 16%, var(--panel));
       color: #8fc8ff;
     }
+    /* Keep section media controls in their own rows at every screen width. */
+    #screenSections .screen-section-editor > .screen-section-media-field {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+      overflow: visible;
+      white-space: normal;
+      line-height: 1.4;
+    }
+    #screenSections .screen-section-media-field input[type="file"] {
+      display: block;
+      box-sizing: border-box;
+      flex: 0 1 auto;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      margin: 0;
+    }
+    #screenSections .screen-section-editor > .screen-section-media-actions {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      overflow: visible;
+      border: 0;
+      background: transparent;
+    }
+    #screenSections .screen-section-media-actions > button,
+    #screenSections .screen-section-media-actions > button:first-child,
+    #screenSections .screen-section-media-actions > button:nth-child(2) {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      min-height: 42px;
+      padding: 8px 9px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.3;
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #screenSections .screen-section-media-actions > .screen-section-media-status {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: center;
+      min-width: 0;
+      min-height: 30px;
+      padding: 6px 9px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--panel2) 75%, transparent);
+      font-size: 11px;
+      line-height: 1.35;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
+    @media (max-width: 480px) {
+      #screenSections .screen-section-editor > .screen-section-media-actions {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #screenSections .screen-section-media-actions > .screen-section-media-status {
+        grid-column: 1;
+      }
+    }
   </style>
 </head>
 <body>

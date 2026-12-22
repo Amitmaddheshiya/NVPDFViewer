@@ -33,6 +33,36 @@ const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   size: index % 11 === 0 ? 3 : index % 4 === 0 ? 2 : 1,
   glow: index % 9 === 0,
 }));
+const HOME_STARS = Array.from({ length: 68 }, (_, index) => ({
+  left: `${(index * 43 + 13) % 100}%`,
+  top: `${(index * 67 + 5) % 100}%`,
+  size: index % 11 === 0 ? 5 : index % 3 === 0 ? 3 : 2,
+  glow: index % 9 === 0,
+}));
+
+function HomeStarfield({ width, height }) {
+  return (
+    <View pointerEvents="none" style={styles.homeBackground}>
+      <View style={[styles.homeGlow, { width: width * 0.8, height: height * 0.7, left: width * 0.1, top: height * 0.15 }]} />
+      {HOME_STARS.map((star, index) => <HomeTwinklingStar key={`home-star-${index}`} star={star} index={index} />)}
+    </View>
+  );
+}
+
+function HomeTwinklingStar({ star, index }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 850 + (index % 5) * 190, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0, duration: 950 + (index % 4) * 210, useNativeDriver: true }),
+    ]));
+    animation.start();
+    return () => animation.stop();
+  }, [index, pulse]);
+  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [star.glow ? 0.62 : 0.28, 1] });
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.8, star.glow ? 1.42 : 1.2] });
+  return <Animated.View style={[styles.homeStar, { left: star.left, top: star.top, width: star.size, height: star.size, opacity, transform: [{ scale }], backgroundColor: star.glow ? '#B9E6FF' : '#FFFFFF', shadowOpacity: star.glow ? 0.95 : 0.42, shadowRadius: star.glow ? 10 : 4 }]} />;
+}
 
 const STARTUP_CARDS = [
   { tag: 'PDF', title: 'Documents', accent: '#49B8FF', mark: 'PDF' },
@@ -223,6 +253,7 @@ function App() {
   const [splashDelayDone, setSplashDelayDone] = useState(false);
   const [splashFailsafe, setSplashFailsafe] = useState(false);
   const [cmsQr, setCmsQr] = useState(null);
+  const [displayDeviceId, setDisplayDeviceId] = useState('');
   const [appPassword, setAppPassword] = useState('');
   const [appAuthenticated, setAppAuthenticated] = useState(false);
   const [loginError, setLoginError] = useState('');
@@ -463,6 +494,7 @@ function App() {
 
   useEffect(() => {
     CmsServerModule?.getCmsQrCode?.().then((result) => setCmsQr(result)).catch(() => {});
+    CmsServerModule?.getDisplayDeviceId?.().then((result) => setDisplayDeviceId(result)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1380,17 +1412,19 @@ function App() {
   }
 
   const isLandscape = screenWidth > screenHeight;
+  const homeQrSize = Math.max(72, Math.min(screenWidth * 0.2, screenHeight * 0.28, 190));
 
   return (
     <View style={styles.container}>
-      <View style={[styles.content, isLandscape && styles.contentLandscape]}>
+      <HomeStarfield width={screenWidth} height={screenHeight} />
+      <View style={[styles.content, styles.homeContent, isLandscape && styles.contentLandscape]}>
         <View style={[styles.homeMainSection, isLandscape && styles.homeMainSectionLandscape]}>
-          {/* <Text style={[styles.title, isLandscape && styles.titleLandscape]}>NV PDF Viewer</Text> */}
-          <Text style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Manage Ads or show a published screen from CMS</Text>
+          <Text adjustsFontSizeToFit numberOfLines={2} style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Manage Ads or show a published screen from CMS</Text>
+          {displayDeviceId ? <Text style={styles.homeDeviceId}>DEVICE ID  <Text style={styles.homeDeviceIdValue}>{displayDeviceId}</Text></Text> : null}
           {cmsQr ? (
-            <View style={[styles.homeQrBlock, isLandscape && styles.homeQrBlockLandscape]}>
-              <Image source={{ uri: cmsQr.base64 }} style={[styles.homeQr, isLandscape && styles.homeQrLandscape]} />
-              <Text style={styles.homeTvIp}>{cmsQr.url}</Text>
+            <View style={[styles.homeQrBlock, { marginBottom: Math.max(12, screenHeight * 0.035) }, isLandscape && styles.homeQrBlockLandscape]}>
+              <Image source={{ uri: cmsQr.base64 }} style={[styles.homeQr, { width: homeQrSize, height: homeQrSize }]} />
+              <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.homeTvIp, { fontSize: Math.max(12, Math.min(18, screenWidth * 0.018)) }]}>{cmsQr.url}</Text>
             </View>
           ) : null}
         </View>
@@ -1400,7 +1434,7 @@ function App() {
             accessibilityLabel="Start Ads scan"
             hasTVPreferredFocus={homeFocused === 'ads'}
             focusable={true}
-            style={[styles.button, styles.adsStartButton, homeFocused === 'ads' && styles.buttonFocused, isLandscape && styles.buttonLandscape]}
+            style={[styles.button, styles.adsStartButton, homeFocused === 'ads' && styles.buttonFocused, { paddingVertical: Math.max(12, Math.min(screenHeight * 0.026, 22)), paddingHorizontal: Math.max(30, Math.min(screenWidth * 0.055, 52)) }, isLandscape && styles.buttonLandscape]}
             onFocus={() => setHomeFocused('ads')}
             onPress={() => chooseUsbAdsFolder().catch((error) => Alert.alert('USB Ads', error.message || 'Could not read USB Ads folder.'))}>
             <Text style={styles.buttonText}>Ads</Text>
@@ -1441,6 +1475,10 @@ const styles = StyleSheet.create({
   splashFooterLine: { width: 38, height: 1, backgroundColor: 'rgba(101,162,230,0.3)' },
   splashFooterText: { color: '#6F86A8', fontSize: 9, letterSpacing: 2, fontWeight: '700' },
   container: { flex: 1, backgroundColor: '#000' },
+  homeBackground: { ...StyleSheet.absoluteFillObject, overflow: 'hidden', backgroundColor: '#071024' },
+  homeGlow: { position: 'absolute', borderRadius: 999, backgroundColor: '#10264A', opacity: 0.7, transform: [{ scaleX: 1.3 }] },
+  homeStar: { position: 'absolute', borderRadius: 3, shadowColor: '#75BFFF', shadowOffset: { width: 0, height: 0 } },
+  homeContent: { zIndex: 1, paddingHorizontal: '5%', paddingVertical: '3%' },
   loginScreen: { flex: 1, backgroundColor: '#0E1522', alignItems: 'center', justifyContent: 'center', padding: 30 },
   loginCard: { width: '74%', maxWidth: 650, backgroundColor: '#1C2738', borderRadius: 16, padding: 30, borderWidth: 2, borderColor: '#3D506D' },
   loginTitle: { color: '#fff', textAlign: 'center', fontSize: 36, fontWeight: '800', marginBottom: 14 },
@@ -1454,25 +1492,26 @@ const styles = StyleSheet.create({
   loginError: { color: '#FF9696', textAlign: 'center', fontSize: 16, marginTop: 14 },
   licenseContact: { color: '#FFD600', textAlign: 'center', fontSize: 17, fontWeight: '700', marginTop: 26, lineHeight: 25 },
   homeQrBlock: { alignItems: 'center', marginBottom: 30 },
-  homeQr: { width: 150, height: 150, backgroundColor: '#fff', borderRadius: 8, marginBottom: 5 },
-  homeTvIp: { color: '#FFD600', fontSize: 18, fontWeight: '700', letterSpacing: 1, marginTop: 2 },
+  homeQr: { backgroundColor: '#fff', borderRadius: 10, marginBottom: 7, padding: 5, borderWidth: 1, borderColor: 'rgba(186,220,255,0.35)', elevation: 10 },
+  homeTvIp: { color: '#FFD84D', fontSize: 18, fontWeight: '700', letterSpacing: 1, marginTop: 2, textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 7 },
+  homeDeviceId: { color: '#9BB0CD', fontSize: 14, letterSpacing: 1.1, marginBottom: 15, fontWeight: '600' },
+  homeDeviceIdValue: { color: '#E4F1FF', fontWeight: '700', letterSpacing: 1.5 },
   content: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  contentLandscape: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 60 },
-  homeMainSection: { alignItems: 'center' },
-  homeMainSectionLandscape: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  homeButtonSection: { alignItems: 'center' },
-  homeButtonSectionLandscape: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  contentLandscape: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: '5%' },
+  homeMainSection: { alignItems: 'center', maxWidth: '100%' },
+  homeMainSectionLandscape: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: '2%' },
+  homeButtonSection: { alignItems: 'center', justifyContent: 'center' },
+  homeButtonSectionLandscape: { minWidth: '25%', alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 48, color: '#fff', fontWeight: 'bold', marginBottom: 20 },
   titleLandscape: { fontSize: 56, marginBottom: 25 },
-  subtitle: { fontSize: 24, color: '#ccc', marginBottom: 60 },
-  subtitleLandscape: { fontSize: 28, marginBottom: 40 },
-  homeQrBlockLandscape: { marginBottom: 40 },
-  homeQrLandscape: { width: 180, height: 180 },
+  subtitle: { fontSize: 24, color: '#E0E8F5', marginBottom: 16, textAlign: 'center', fontWeight: '500' },
+  subtitleLandscape: { fontSize: 28, marginBottom: 14 },
+  homeQrBlockLandscape: { marginBottom: 0 },
   button: { backgroundColor: '#2196F3', paddingVertical: 20, paddingHorizontal: 40, borderRadius: 12, borderWidth: 3, borderColor: 'transparent' },
   buttonLandscape: { paddingVertical: 25, paddingHorizontal: 50, minWidth: 200 },
   buttonFocused: { borderColor: '#FFD600', backgroundColor: '#0D6EFD', elevation: 12, transform: [{ scale: 1.08 }] },
   buttonText: { color: '#fff', fontSize: 24, fontWeight: 'bold' },
-  adsStartButton: { marginTop: 18, backgroundColor: '#00796B' },
+  adsStartButton: { marginTop: 18, backgroundColor: '#087B70', borderRadius: 13, borderColor: 'rgba(125,255,226,0.35)', elevation: 8 },
   adsStartButtonLandscape: { marginTop: 0 },
   adsScreen: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   ipOverlay: { position: 'absolute', bottom: 10, right: 10, color: 'rgba(255,255,255,0.3)', fontSize: 12, fontWeight: '400' },
