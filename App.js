@@ -11,7 +11,10 @@ import {
   DeviceEventEmitter,
   Easing,
   Image,
+  Linking,
   NativeModules,
+  PermissionsAndroid,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -23,10 +26,11 @@ import {
   requireNativeComponent,
 } from 'react-native';
 
-const { FilePickerModule, PDFRendererModule, CmsServerModule } = NativeModules;
+const { FilePickerModule, PDFRendererModule, CmsServerModule, VisitorDiagnosticsModule } = NativeModules;
 const AdsVideoView = requireNativeComponent('AdsVideoView');
 const ScreenShareReceiver = requireNativeComponent('ScreenShareReceiver');
 const CmsWebPlayback = requireNativeComponent('CmsWebPlayback');
+const VisitorCameraPreview = requireNativeComponent('VisitorCameraPreview');
 const fileNameFromUri = (uri) => decodeURIComponent(uri.split('/').pop() || 'PDF document');
 const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   left: `${(index * 37 + 11) % 100}%`,
@@ -34,6 +38,29 @@ const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   size: index % 11 === 0 ? 3 : index % 4 === 0 ? 2 : 1,
   glow: index % 9 === 0,
 }));
+const WELCOME_SPARKLES = Array.from({ length: 56 }, (_, index) => {
+  const burst = Math.floor(index / 14);
+  const ray = index % 14;
+  const angle = (Math.PI * 2 * ray) / 14;
+  const distance = 60 + ((ray * 23 + burst * 13) % 68);
+  const origins = [{ x: 16, y: 42 }, { x: 38, y: 25 }, { x: 63, y: 40 }, { x: 84, y: 27 }];
+  return {
+    left: `${origins[burst].x}%`, top: `${origins[burst].y}%`,
+    dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance + 24,
+    burst, ray,
+    glyph: ray % 4 === 0 ? '✦' : '•',
+    size: ray % 4 === 0 ? 24 : 13,
+    color: ['#73F7E1', '#FFD36A', '#C4A7FF', '#FF82B4', '#FFFFFF'][ray % 5],
+  };
+});
+const DEFAULT_WELCOME_WALL = {
+  wallTitle: 'NEXTVIEW · WELCOME WALL',
+  wallSubtitle: 'Capture this moment · #NextViewWelcome',
+  wallTextColor: '#FFFFFF',
+  cornerFrameStyle: 'neon',
+  cornerFrameColor: '#73F7E1',
+  wallLogoUri: null,
+};
 const HOME_STARS = Array.from({ length: 68 }, (_, index) => ({
   left: `${(index * 43 + 13) % 100}%`,
   top: `${(index * 67 + 5) % 100}%`,
@@ -248,6 +275,423 @@ function ScreenTicker({ ticker, width }) {
   );
 }
 
+function DiagnosticRow({ title, value, detail, status = 'idle' }) {
+  const color = status === 'ok' ? '#55E0B0' : status === 'bad' ? '#FF8A8A' : status === 'running' ? '#FFD36A' : '#A9B8CC';
+  return <View style={styles.diagRow}><View style={styles.diagRowTop}><Text style={styles.diagRowTitle}>{title}</Text><Text style={[styles.diagStatus, { color }]}>{status === 'ok' ? 'READY' : status === 'bad' ? 'CHECK' : status === 'running' ? 'TESTING' : 'NOT TESTED'}</Text></View><Text style={styles.diagValue}>{value}</Text>{detail ? <Text style={styles.diagDetail}>{detail}</Text> : null}</View>;
+}
+
+function PermissionSetupRow({ title, description, allowed, result, onAllow, onSettings, disabled }) {
+  const state = allowed ? 'Allowed' : result === 'blocked' ? 'Settings required' : result === 'denied' ? 'Not allowed' : 'Not requested';
+  return (
+    <View style={styles.permissionSetupRow}>
+      <View style={styles.permissionSetupCopy}>
+        <View style={styles.diagRowTop}><Text style={styles.diagValue}>{title}</Text><Text style={[styles.diagStatus, { color: allowed ? '#55E0B0' : '#FFD36A' }]}>{state.toUpperCase()}</Text></View>
+        <Text style={styles.diagDetail}>{description}</Text>
+        {!allowed && result === 'denied' ? <Text style={styles.permissionHelp}>Android did not grant this permission. You can try again or allow it in app settings.</Text> : null}
+        {!allowed && result === 'blocked' ? <Text style={styles.permissionHelp}>Android has stopped showing the permission prompt. Enable it in app settings, then return here.</Text> : null}
+      </View>
+      {!allowed ? <View style={styles.diagButtonRow}>
+        <TouchableOpacity focusable style={styles.diagButton} onPress={onAllow} disabled={disabled}><Text style={styles.diagButtonText}>{disabled ? 'Please wait…' : result === 'denied' ? 'Try again' : 'Allow'}</Text></TouchableOpacity>
+        {result ? <TouchableOpacity focusable style={styles.diagSmallButton} onPress={onSettings} disabled={disabled}><Text style={styles.diagButtonText}>Open Settings</Text></TouchableOpacity> : null}
+      </View> : null}
+    </View>
+  );
+}
+
+function VisitorDiagnosticsScreen({ onClose, width, height, autoStart = true }) {
+  const [device, setDevice] = useState(null);
+  const [cameras, setCameras] = useState([]);
+  const [selectedCamera, setSelectedCamera] = useState(null);
+  const selectedCameraRef = useRef(null);
+  selectedCameraRef.current = selectedCamera;
+  const [cameraResult, setCameraResult] = useState(null);
+  const [micResult, setMicResult] = useState(null);
+  const [voices, setVoices] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [lastChecked, setLastChecked] = useState(null);
+  const [permissionResults, setPermissionResults] = useState({ camera: null, microphone: null });
+  const settingsOpened = useRef(false);
+  const detectionRequested = useRef(false);
+  const detectionActiveRef = useRef(false);
+  const [detectionActive, setDetectionActive] = useState(false);
+  const [detectionStatus, setDetectionStatus] = useState({ state: 'idle', message: 'Face detection is stopped.' });
+  const [visitorState, setVisitorState] = useState('unknown');
+  const [visitorArrivalAt, setVisitorArrivalAt] = useState(0);
+  const [welcomeConfig, setWelcomeConfig] = useState({ message: 'Welcome to NextView, sir.', language: 'en-IN' });
+  const [welcomeDraft, setWelcomeDraft] = useState('Welcome to NextView, sir.');
+  const [welcomeLanguageDraft, setWelcomeLanguageDraft] = useState('en-IN');
+  const welcomeConfigRef = useRef(welcomeConfig);
+  welcomeConfigRef.current = welcomeConfig;
+  const [welcomeSpeechStatus, setWelcomeSpeechStatus] = useState({ state: 'idle', message: 'Greeting will play when a visitor is detected.' });
+  const [welcomeText, setWelcomeText] = useState('');
+  const isTv = !!device?.television;
+  const call = useCallback(async (method, ...args) => {
+    if (!VisitorDiagnosticsModule?.[method]) throw new Error('Diagnostics module is unavailable. Reinstall the updated APK.');
+    return VisitorDiagnosticsModule[method](...args);
+  }, []);
+  const refreshDevice = useCallback(async () => {
+    setBusy('refresh'); setError('');
+    try {
+      const info = await call('getDeviceInfo'); setDevice(info);
+      const cameraPermission = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+      const micPermission = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      let found = [];
+      if (cameraPermission) found = await call('listCameras');
+      setCameras(found); setSelectedCamera(found[0] || null);
+      if (!cameraPermission) { setCameraResult(null); setCameras([]); setSelectedCamera(null); }
+      if (!micPermission) setMicResult(null);
+      setLastChecked(new Date());
+    } catch (e) { setError(e?.message || 'Could not inspect this device.'); }
+    finally { setBusy(''); }
+  }, [call]);
+  useEffect(() => { refreshDevice(); }, [refreshDevice]);
+  useEffect(() => {
+    const statusSubscription = DeviceEventEmitter.addListener('visitorDetectionStatus', (event) => {
+      setDetectionStatus(event || { state: 'error', message: 'Unknown detection status.' });
+      const active = ['starting', 'running', 'reconnecting', 'busy'].includes(event?.state);
+      detectionActiveRef.current = active;
+      setDetectionActive(active);
+      if (event?.state === 'permission_required' || event?.state === 'unavailable' || event?.state === 'error') detectionRequested.current = false;
+      if (['permission_required', 'unavailable', 'error', 'reconnecting'].includes(event?.state)) setVisitorState('unknown');
+    });
+    const presenceSubscription = DeviceEventEmitter.addListener('visitorPresence', (event) => {
+      if (event?.state === 'present') {
+        setVisitorState('present');
+        setVisitorArrivalAt(Number(event.timestampMs) || Date.now());
+      } else if (event?.state === 'left' || event?.state === 'unknown') {
+        setVisitorState(event.state);
+        setWelcomeText('');
+        setWelcomeSpeechStatus({ state: 'idle', message: event.state === 'left' ? 'Waiting for the next visitor.' : 'Greeting is waiting for camera detection.' });
+      }
+    });
+    const welcomeConfigSubscription = DeviceEventEmitter.addListener('visitorWelcomeConfigChanged', (config) => {
+      if (config?.message && ['hi-IN', 'en-IN'].includes(config.language)) {
+        const next = { message: config.message, language: config.language };
+        setWelcomeConfig(next); setWelcomeDraft(next.message); setWelcomeLanguageDraft(next.language);
+      }
+    });
+    const speechSubscription = DeviceEventEmitter.addListener('visitorSpeechStatus', (event) => {
+      if (event?.utteranceId?.startsWith('visitor-welcome-') && event?.state) setWelcomeSpeechStatus({ state: event.state, message: event.message || '' });
+    });
+    call('getWelcomeConfig').then((config) => {
+      if (config?.message && ['hi-IN', 'en-IN'].includes(config.language)) {
+        const next = { message: config.message, language: config.language };
+        setWelcomeConfig(next); setWelcomeDraft(next.message); setWelcomeLanguageDraft(next.language);
+      }
+    }).catch(() => {});
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && settingsOpened.current) {
+        settingsOpened.current = false;
+        refreshDevice();
+      }
+      if (nextState !== 'active' && detectionActiveRef.current) {
+        detectionActiveRef.current = false;
+        setDetectionActive(false);
+        setDetectionStatus({ state: 'paused', message: 'Paused while Android is in the background.' });
+        VisitorDiagnosticsModule?.stopFaceDetection?.().catch(() => {});
+      } else if (nextState === 'active' && detectionRequested.current) {
+        call('getDeviceInfo').then((info) => {
+          setDevice(info);
+          if (!info.cameraPermission) {
+            detectionRequested.current = false;
+            setDetectionStatus({ state: 'permission_required', message: 'Camera permission is off. Grant it again in Android Settings.' });
+            return;
+          }
+          const camera = selectedCameraRef.current;
+          if (camera?.id) call('startFaceDetection', camera.id, { arrivalDebounceMs: 1100, visitorGoneMs: 4500, cooldownMs: 15000 }).catch((e) => setDetectionStatus({ state: 'error', message: e?.message || 'Could not resume face detection.' }));
+        }).catch(() => {});
+      }
+    });
+    return () => {
+      subscription.remove(); statusSubscription.remove(); presenceSubscription.remove(); welcomeConfigSubscription.remove(); speechSubscription.remove();
+      detectionRequested.current = false; detectionActiveRef.current = false;
+      VisitorDiagnosticsModule?.stopFaceDetection?.().catch(() => {});
+    };
+  }, [call, refreshDevice]);
+  const requestPermission = async (kind) => {
+    const isCamera = kind === 'camera';
+    const permission = isCamera ? PermissionsAndroid.PERMISSIONS.CAMERA : PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+    const title = isCamera ? 'Allow camera access' : 'Allow microphone access';
+    const message = isCamera
+      ? 'Visitor Assistant uses the camera to check for a person in front of this screen. The compatibility camera test does not save images.'
+      : 'Visitor Assistant uses the microphone to test audio input and, when enabled, hear a visitor question. The compatibility test does not save audio.';
+    try {
+      setBusy(`permission-${kind}`); setError('');
+      const result = await PermissionsAndroid.request(permission, {
+        title,
+        message,
+        buttonPositive: 'Allow',
+        buttonNegative: 'Deny',
+        buttonNeutral: 'Not now',
+      });
+      const granted = result === PermissionsAndroid.RESULTS.GRANTED;
+      setPermissionResults((current) => ({ ...current, [kind]: granted ? null : result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? 'blocked' : 'denied' }));
+      await refreshDevice();
+    } catch (e) { setError(e?.message || `Could not request ${kind} permission.`); }
+    finally { setBusy(''); }
+  };
+  const openPermissionSettings = async () => {
+    try {
+      settingsOpened.current = true;
+      await Linking.openSettings();
+    } catch (e) {
+      settingsOpened.current = false;
+      setError(e?.message || 'Android settings could not be opened. Open this app’s permissions from Android Settings.');
+    }
+  };
+  const testCamera = async (camera) => {
+    if (!camera) return;
+    setBusy('camera'); setCameraResult(null); setError(''); setSelectedCamera(camera);
+    try { setCameraResult(await call('testCamera', camera.id)); }
+    catch (e) { setCameraResult({ opened: false, message: e?.message || 'Camera access failed.' }); }
+    finally { setBusy(''); }
+  };
+  const startDetection = useCallback(async () => {
+    if (!device?.cameraPermission) { setDetectionStatus({ state: 'permission_required', message: 'Allow camera permission above before starting face detection.' }); return; }
+    if (!selectedCamera?.id) { setDetectionStatus({ state: 'unavailable', message: 'No Android camera is available. Connect or enable a camera, then refresh checks.' }); return; }
+    setBusy('detection'); setVisitorState('unknown');
+    try {
+      detectionRequested.current = true;
+      detectionActiveRef.current = true; setDetectionActive(true);
+      setDetectionStatus({ state: 'starting', message: 'Starting native camera and bundled offline face detector…' });
+      await call('startFaceDetection', selectedCamera.id, { arrivalDebounceMs: 1100, visitorGoneMs: 4500, cooldownMs: 15000 });
+    } catch (e) {
+      detectionRequested.current = false; detectionActiveRef.current = false; setDetectionActive(false);
+      setDetectionStatus({ state: 'error', message: e?.message || 'Face detection could not start.' });
+    } finally { setBusy(''); }
+  }, [call, device?.cameraPermission, selectedCamera]);
+  const stopDetection = async () => {
+    detectionRequested.current = false; detectionActiveRef.current = false; setDetectionActive(false);
+    try { await call('stopFaceDetection'); }
+    catch (e) { setDetectionStatus({ state: 'error', message: e?.message || 'Face detection could not stop cleanly.' }); }
+  };
+  useEffect(() => {
+    if (autoStart && device?.cameraPermission && selectedCamera?.id && !detectionRequested.current) startDetection();
+  }, [autoStart, device?.cameraPermission, selectedCamera?.id, startDetection]);
+  useEffect(() => {
+    if (!visitorArrivalAt) return;
+    const greeting = welcomeConfigRef.current;
+    setWelcomeText(greeting.message);
+    setWelcomeSpeechStatus({ state: 'starting', message: 'Preparing the configured offline welcome voice…' });
+    call('speakOfflineWelcome', greeting.message, greeting.language)
+      .then(() => setWelcomeSpeechStatus((current) => current.state === 'speaking' || current.state === 'done' ? current : { state: 'queued', message: 'Welcome message queued.' }))
+      .catch((e) => setWelcomeSpeechStatus({ state: 'fallback', message: e?.message || 'Offline voice unavailable. Showing the welcome message on screen.' }));
+  }, [call, visitorArrivalAt]);
+  const testMic = async () => {
+    setBusy('mic'); setMicResult(null); setError('');
+    try { setMicResult(await call('testMicrophone')); }
+    catch (e) { setMicResult({ captured: false, message: e?.message || 'Microphone test failed.' }); }
+    finally { setBusy(''); }
+  };
+  const checkVoices = async () => {
+    setBusy('tts'); setVoices(null); setError('');
+    try { setVoices(await call('checkOfflineVoices')); }
+    catch (e) { setError(e?.message || 'Could not inspect offline TTS voices.'); setVoices([]); }
+    finally { setBusy(''); }
+  };
+  const speakSample = async (language) => {
+    setBusy(`speak-${language}`); setError('');
+    try { await call('speakOfflineSample', language); }
+    catch (e) { setError(e?.message || 'Offline voice playback failed.'); }
+    finally { setBusy(''); }
+  };
+  const saveWelcomeConfig = async () => {
+    const message = welcomeDraft.trim();
+    if (!message || message.length > 180) { setError('Welcome message must contain 1 to 180 characters.'); return; }
+    if (!['hi-IN', 'en-IN'].includes(welcomeLanguageDraft)) { setError('Select Hindi or English for the welcome voice.'); return; }
+    setBusy('welcome-save'); setError('');
+    try { await call('saveWelcomeConfig', message, welcomeLanguageDraft); }
+    catch (e) { setError(e?.message || 'Could not save the welcome greeting.'); }
+    finally { setBusy(''); }
+  };
+  const cameraStatus = cameraResult?.opened ? 'ok' : cameraResult ? 'bad' : 'idle';
+  const micStatus = micResult?.captured && micResult?.rms >= 18 ? 'ok' : micResult ? (micResult.captured ? 'running' : 'bad') : 'idle';
+  const offlineHi = (voices || []).some((voice) => voice.language === 'Hindi');
+  const offlineEn = (voices || []).some((voice) => voice.language === 'English');
+  const wide = width > 850;
+  return (
+    <View style={styles.diagScreen}>
+      <View style={styles.diagHeader}><View style={{ flex: 1 }}><Text style={styles.diagEyebrow}>VISITOR ASSISTANT · DEVICE SETUP</Text><Text style={[styles.diagTitle, { fontSize: Math.max(25, Math.min(38, width * 0.045)) }]}>Visitor Assistant Setup</Text><Text style={styles.diagSubtitle}>Grant permissions, then check camera, microphone and offline voice</Text></View><TouchableOpacity focusable onPress={onClose} style={styles.diagClose}><Text style={styles.diagCloseText}>Back</Text></TouchableOpacity></View>
+      <ScrollView contentContainerStyle={[styles.diagBody, { flexDirection: wide ? 'row' : 'column' }]}>
+        <View style={[styles.diagColumn, wide && { flex: 1 }]}>
+          <View style={styles.diagCard}><Text style={styles.diagSectionTitle}>Device</Text><DiagnosticRow title="Android device" value={device ? `${device.manufacturer} ${device.model}` : 'Reading device…'} detail={device ? `${isTv ? 'Android TV' : 'Android mobile / tablet'} · Android API ${device.androidApi} · ${device.device}` : null} status={device ? 'ok' : 'running'} /><View style={styles.diagButtonRow}><TouchableOpacity focusable style={styles.diagButton} onPress={refreshDevice} disabled={!!busy}><Text style={styles.diagButtonText}>{busy === 'refresh' ? 'Checking…' : 'Refresh checks'}</Text></TouchableOpacity></View>{lastChecked ? <Text style={styles.diagFootnote}>Last checked {lastChecked.toLocaleTimeString()}</Text> : null}</View>
+          <View style={styles.diagCard}>
+            <Text style={styles.diagSectionTitle}>Permissions</Text>
+            <Text style={styles.diagHint}>Camera permission is used to detect a visitor in front of the display. Microphone permission is used to test audio input and, when voice questions are enabled, hear a question. Android shows its own permission prompts; you stay in control.</Text>
+            <PermissionSetupRow title="Camera" description="Needed to list and open the built-in or USB camera for compatibility checks and visitor detection." allowed={!!device?.cameraPermission} result={permissionResults.camera} onAllow={() => requestPermission('camera')} onSettings={openPermissionSettings} disabled={!!busy} />
+            <PermissionSetupRow title="Microphone" description="Needed for a short live input test and future spoken visitor questions. The compatibility test does not save audio." allowed={!!device?.microphonePermission} result={permissionResults.microphone} onAllow={() => requestPermission('microphone')} onSettings={openPermissionSettings} disabled={!!busy} />
+          </View>
+          <View style={styles.diagCard}><Text style={styles.diagSectionTitle}>Camera access</Text><Text style={styles.diagHint}>{isTv ? 'Connect the USB camera before checking. Only cameras exposed by Android Camera2 will appear.' : 'The built-in camera should appear here if Android exposes it to apps.'}</Text>{cameras.length ? cameras.map((camera) => <View key={camera.id} style={styles.diagCamera}><View style={{ flex: 1 }}><Text style={styles.diagValue}>{camera.external ? 'USB / external camera' : `${camera.facing} camera`} · ID {camera.id}</Text><Text style={styles.diagDetail}>{camera.previewSizes?.length ? `Android preview sizes: ${camera.previewSizes.map((s) => `${s.width}×${s.height}`).join(', ')}` : 'Android did not report preview sizes.'}</Text></View><TouchableOpacity focusable style={styles.diagSmallButton} onPress={() => testCamera(camera)} disabled={!device?.cameraPermission || !!busy}><Text style={styles.diagButtonText}>{busy === 'camera' && selectedCamera?.id === camera.id ? 'Opening…' : 'Test'}</Text></TouchableOpacity></View>) : <DiagnosticRow title="Android camera list" value={device?.cameraPermission ? 'No camera exposed' : 'Camera permission needed'} detail={device?.cameraPermission ? (isTv ? 'Connect/reconnect the USB camera and refresh. If no camera appears, the TV firmware may not expose it through Android Camera2.' : 'Android does not currently expose a camera to this app. Check device privacy controls and camera availability.') : 'Allow camera access above, then refresh the checks.'} status={device?.cameraPermission ? 'bad' : 'idle'} />}{cameraResult ? <DiagnosticRow title="Open test" value={cameraResult.opened ? 'Camera opened successfully' : 'Camera could not be opened'} detail={cameraResult.message} status={cameraStatus} /> : null}</View>
+        </View>
+        <View style={[styles.diagColumn, wide && { flex: 1 }]}>
+          <View style={styles.diagCard}>
+            <Text style={styles.diagSectionTitle}>Native visitor detection</Text>
+            <Text style={styles.diagHint}>The bundled face model runs offline. Camera frames stay in Android native code; only visitor-present/visitor-left events cross to the app UI. No face identity or image is stored.</Text>
+            <DiagnosticRow title="Detection status" value={detectionStatus.state === 'running' ? 'Watching for a visitor' : detectionStatus.state === 'reconnecting' ? 'Reconnecting camera' : detectionStatus.state === 'paused' ? 'Paused in background' : detectionStatus.state === 'permission_required' ? 'Camera permission required' : detectionStatus.state === 'unavailable' ? 'Camera unavailable' : detectionStatus.state === 'error' ? 'Detection error' : detectionStatus.state === 'starting' ? 'Starting…' : 'Stopped'} detail={detectionStatus.message} status={detectionStatus.state === 'running' ? 'ok' : ['error', 'permission_required', 'unavailable'].includes(detectionStatus.state) ? 'bad' : ['starting', 'reconnecting', 'busy'].includes(detectionStatus.state) ? 'running' : 'idle'} />
+            <DiagnosticRow title="Visitor event" value={visitorState === 'present' ? 'Visitor present' : visitorState === 'left' ? 'Visitor left' : 'Waiting for detection'} detail="Arrival debounce: 1.1 s · visitor-left timeout: 4.5 s · next arrival cooldown: 15 s" status={visitorState === 'present' ? 'ok' : 'idle'} />
+            <View style={styles.diagButtonRow}><TouchableOpacity focusable style={detectionActive ? styles.diagStopButton : styles.diagButton} onPress={detectionActive ? stopDetection : startDetection} disabled={!!busy || !device?.cameraPermission || (!detectionActive && !selectedCamera)}><Text style={styles.diagButtonText}>{busy === 'detection' ? 'Please wait…' : detectionActive ? 'Stop detection' : 'Start detection test'}</Text></TouchableOpacity><TouchableOpacity focusable style={styles.diagSmallButton} onPress={refreshDevice} disabled={!!busy}><Text style={styles.diagButtonText}>Refresh camera</Text></TouchableOpacity></View>
+          </View>
+          <View style={styles.diagCard}>
+            <Text style={styles.diagSectionTitle}>Welcome greeting</Text>
+            <Text style={styles.diagHint}>This exact message is spoken when a new visitor is detected. Pick its language; only an installed offline voice in that language is used.</Text>
+            <TextInput value={welcomeDraft} onChangeText={setWelcomeDraft} maxLength={180} multiline numberOfLines={2} placeholder="Welcome to NextView, sir." placeholderTextColor="#8194AE" style={styles.welcomeInput} accessibilityLabel="Visitor welcome message" />
+            <Text style={styles.diagFootnote}>{welcomeDraft.length}/180 characters</Text>
+            <View style={styles.diagButtonRow}>
+              <TouchableOpacity focusable style={[styles.diagSmallButton, welcomeLanguageDraft === 'en-IN' && styles.welcomeLanguageSelected]} onPress={() => setWelcomeLanguageDraft('en-IN')}><Text style={styles.diagButtonText}>English (India)</Text></TouchableOpacity>
+              <TouchableOpacity focusable style={[styles.diagSmallButton, welcomeLanguageDraft === 'hi-IN' && styles.welcomeLanguageSelected]} onPress={() => setWelcomeLanguageDraft('hi-IN')}><Text style={styles.diagButtonText}>Hindi (India)</Text></TouchableOpacity>
+              <TouchableOpacity focusable style={styles.diagButton} onPress={saveWelcomeConfig} disabled={!!busy}><Text style={styles.diagButtonText}>{busy === 'welcome-save' ? 'Saving…' : 'Save greeting'}</Text></TouchableOpacity>
+            </View>
+            <DiagnosticRow title="Configured greeting" value={`${welcomeConfig.language === 'hi-IN' ? 'Hindi' : 'English'} · ${welcomeConfig.message}`} detail={welcomeSpeechStatus.message} status={welcomeSpeechStatus.state === 'speaking' || welcomeSpeechStatus.state === 'done' ? 'ok' : welcomeSpeechStatus.state === 'fallback' || welcomeSpeechStatus.state === 'error' ? 'bad' : welcomeSpeechStatus.state === 'starting' || welcomeSpeechStatus.state === 'queued' ? 'running' : 'idle'} />
+            {welcomeText ? <Text accessibilityLiveRegion="polite" style={styles.welcomeFallback}>{welcomeText}</Text> : null}
+          </View>
+          <View style={styles.diagCard}><Text style={styles.diagSectionTitle}>Microphone input</Text><Text style={styles.diagHint}>Press test and speak for about one second. The app checks for live samples and keeps no recording.</Text><DiagnosticRow title="Capture result" value={micResult ? (micResult.captured ? `Audio received · level ${Math.round(micResult.rms)}` : 'No audio samples') : 'Not tested yet'} detail={micResult?.message || (!device?.microphonePermission ? 'Allow microphone access above before running this test.' : 'On TV, check USB mic support and audio routing. On mobile, check microphone permission.')} status={micStatus} /><TouchableOpacity focusable style={styles.diagButton} onPress={testMic} disabled={!device?.microphonePermission || !!busy}><Text style={styles.diagButtonText}>{busy === 'mic' ? 'Listening…' : 'Test microphone'}</Text></TouchableOpacity></View>
+          <View style={styles.diagCard}><Text style={styles.diagSectionTitle}>Offline speech voice</Text><Text style={styles.diagHint}>Checks local Android TTS voices only. Network-required voices are excluded.</Text>{voices === null ? <Text style={styles.diagValue}>Not checked</Text> : <><DiagnosticRow title="Hindi offline voice" value={offlineHi ? 'Available on this device' : 'Not installed'} detail={offlineHi ? 'Use the sample button to verify audible output.' : 'Install Hindi voice data in Android TTS settings, if this device supports it.'} status={offlineHi ? 'ok' : 'bad'} /><DiagnosticRow title="English offline voice" value={offlineEn ? 'Available on this device' : 'Not installed'} detail={offlineEn ? 'Use the sample button to verify audible output.' : 'Install English voice data in Android TTS settings, if available.'} status={offlineEn ? 'ok' : 'bad'} />{voices.filter((voice) => voice.language !== 'Hindi' && voice.language !== 'English').map((voice) => <Text key={voice.name} style={styles.diagDetail}>{voice.language} ({voice.locale}) · local</Text>)}</>}
+            <View style={styles.diagButtonRow}><TouchableOpacity focusable style={styles.diagButton} onPress={checkVoices} disabled={!!busy}><Text style={styles.diagButtonText}>{busy === 'tts' ? 'Checking…' : 'Check offline voices'}</Text></TouchableOpacity>{voices?.length ? <><TouchableOpacity focusable style={styles.diagSmallButton} onPress={() => speakSample('hi')} disabled={!offlineHi || !!busy}><Text style={styles.diagButtonText}>Speak Hindi</Text></TouchableOpacity><TouchableOpacity focusable style={styles.diagSmallButton} onPress={() => speakSample('en')} disabled={!offlineEn || !!busy}><Text style={styles.diagButtonText}>Speak English</Text></TouchableOpacity></> : null}</View></View>
+          <View style={styles.diagNotice}><Text style={styles.diagNoticeTitle}>What this check proves</Text><Text style={styles.diagHint}>It confirms Android can list and open a camera, reports preview resolutions advertised by the driver, captures microphone samples, and finds a local TTS voice. It does not render a live preview yet. Unplug/replug recovery and real room audio still need checking on each target TV and phone.</Text></View>
+        </View>
+      </ScrollView>{error ? <Text style={styles.diagError}>{error}</Text> : null}
+    </View>
+  );
+}
+
+function VisitorWelcomeScreen() {
+  const [message, setMessage] = useState('Welcome to NextView, sir.');
+  const messageRef = useRef('Welcome to NextView, sir.');
+  const languageRef = useRef('en-IN');
+  const cameraFacingRef = useRef('back');
+  const [wallConfig, setWallConfig] = useState(DEFAULT_WELCOME_WALL);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [error, setError] = useState('');
+  const welcomeOpacity = useRef(new Animated.Value(0)).current;
+  const welcomeScale = useRef(new Animated.Value(0.9)).current;
+  const sparkleMotion = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
+  const sparkleOpacity = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
+  useEffect(() => {
+    if (!showWelcome) {
+      welcomeOpacity.setValue(0);
+      return undefined;
+    }
+    welcomeOpacity.setValue(0);
+    welcomeScale.setValue(0.9);
+    const entrance = Animated.parallel([
+      Animated.timing(welcomeOpacity, { toValue: 1, duration: 420, useNativeDriver: true }),
+      Animated.spring(welcomeScale, { toValue: 1, friction: 6, tension: 75, useNativeDriver: true }),
+    ]);
+    entrance.start();
+    sparkleMotion.forEach((motion) => motion.setValue(0));
+    sparkleOpacity.forEach((opacity) => opacity.setValue(0));
+    const sparkleAnimations = sparkleMotion.map((motion, index) => Animated.loop(Animated.sequence([
+      Animated.delay(WELCOME_SPARKLES[index].burst * 420 + WELCOME_SPARKLES[index].ray * 14),
+      Animated.parallel([
+        Animated.timing(motion, { toValue: 1, duration: 760, useNativeDriver: true }),
+        Animated.sequence([
+          Animated.timing(sparkleOpacity[index], { toValue: 1, duration: 55, useNativeDriver: true }),
+          Animated.delay(90),
+          Animated.timing(sparkleOpacity[index], { toValue: 0, duration: 610, useNativeDriver: true }),
+        ]),
+      ]),
+      Animated.delay(620),
+      Animated.parallel([
+        Animated.timing(motion, { toValue: 0, duration: 1, useNativeDriver: true }),
+        Animated.timing(sparkleOpacity[index], { toValue: 0, duration: 1, useNativeDriver: true }),
+      ]),
+    ])));
+    sparkleAnimations.forEach((animation) => animation.start());
+    return () => {
+      entrance.stop();
+      sparkleAnimations.forEach((animation) => animation.stop());
+    };
+  }, [showWelcome, sparkleMotion, sparkleOpacity, welcomeOpacity, welcomeScale]);
+  useEffect(() => {
+    let cancelled = false;
+    let welcomeTimer = null;
+    const presence = DeviceEventEmitter.addListener('visitorPresence', (event) => {
+      const arrived = event?.state === 'present';
+      if (welcomeTimer) clearTimeout(welcomeTimer);
+      if (arrived) {
+        setShowWelcome(true);
+        welcomeTimer = setTimeout(() => setShowWelcome(false), 6500);
+        VisitorDiagnosticsModule?.speakOfflineWelcome?.(messageRef.current, languageRef.current).catch(() => {});
+      } else setShowWelcome(false);
+    });
+    const status = DeviceEventEmitter.addListener('visitorDetectionStatus', (event) => {
+      if (['error', 'unavailable', 'permission_required'].includes(event?.state)) setError(event.message || 'Camera unavailable');
+      else if (event?.state === 'running' || event?.state === 'starting') setError('');
+    });
+    const config = DeviceEventEmitter.addListener('visitorWelcomeConfigChanged', (value) => {
+      if (value?.message) { messageRef.current = value.message; setMessage(value.message); }
+      if (value?.language) languageRef.current = value.language;
+      if (value?.cameraFacing === 'front' || value?.cameraFacing === 'back') cameraFacingRef.current = value.cameraFacing;
+      setWallConfig((current) => ({ ...current, ...Object.fromEntries(Object.keys(DEFAULT_WELCOME_WALL).filter((key) => typeof value?.[key] === 'string').map((key) => [key, value[key]])) }));
+    });
+    const begin = async () => {
+      try {
+        const saved = await VisitorDiagnosticsModule.getWelcomeConfig();
+        if (saved?.message && !cancelled) { messageRef.current = saved.message; setMessage(saved.message); }
+        if (saved?.language) languageRef.current = saved.language;
+        if (saved?.cameraFacing === 'front' || saved?.cameraFacing === 'back') cameraFacingRef.current = saved.cameraFacing;
+        if (!cancelled) setWallConfig({ ...DEFAULT_WELCOME_WALL, ...Object.fromEntries(Object.keys(DEFAULT_WELCOME_WALL).filter((key) => typeof saved?.[key] === 'string').map((key) => [key, saved[key]])) });
+        let allowed = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+        if (!allowed) {
+          const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+            title: 'Allow camera access',
+            message: 'The camera detects visitors and displays the welcome message.',
+            buttonPositive: 'Allow', buttonNegative: 'Deny', buttonNeutral: 'Not now',
+          });
+          allowed = result === PermissionsAndroid.RESULTS.GRANTED;
+        }
+        if (!allowed) { if (!cancelled) setError('Camera permission is required. Allow Camera in Android app permissions.'); return; }
+        const cameras = await VisitorDiagnosticsModule.listCameras();
+        const camera = cameras?.find((item) => item.facing === cameraFacingRef.current)
+          || cameras?.find((item) => item.external);
+        if (!camera?.id) throw new Error(`The saved ${cameraFacingRef.current} camera is unavailable. Connect a compatible camera or save the other camera choice in CMS.`);
+        if (!cancelled) await VisitorDiagnosticsModule.startFaceDetection(camera.id, { arrivalDebounceMs: 700, visitorGoneMs: 1600, cooldownMs: 0 });
+      } catch (e) { if (!cancelled) setError(e?.message || 'Could not start visitor camera.'); }
+    };
+    begin();
+    return () => {
+      cancelled = true; presence.remove(); status.remove(); config.remove();
+      if (welcomeTimer) clearTimeout(welcomeTimer);
+      VisitorDiagnosticsModule?.stopFaceDetection?.().catch(() => {});
+    };
+  }, []);
+  const cornerColor = wallConfig.cornerFrameColor;
+  const cornerTreatment = wallConfig.cornerFrameStyle === 'dashed'
+    ? { borderStyle: 'dashed' }
+    : wallConfig.cornerFrameStyle === 'neon'
+      ? { shadowColor: cornerColor, shadowOpacity: 0.85, shadowRadius: 12, elevation: 8 }
+      : {};
+  return <View style={styles.visitorStage}>
+    <VisitorCameraPreview style={StyleSheet.absoluteFill} />
+    <View pointerEvents="none" style={styles.visitorBrandRow}>
+      {wallConfig.wallLogoUri ? <View style={[styles.visitorLogoCircle, { borderColor: cornerColor }]}><Image source={{ uri: wallConfig.wallLogoUri }} resizeMode="contain" style={styles.visitorLogoImage} /></View> : null}
+      <Text numberOfLines={1} style={[styles.visitorBrandText, { color: wallConfig.wallTextColor }]}>{wallConfig.wallTitle}</Text>
+    </View>
+    {wallConfig.cornerFrameStyle === 'full' ? <View pointerEvents="none" style={[styles.visitorFullFrame, { borderColor: cornerColor }]} /> : <>
+      <View pointerEvents="none" style={[styles.visitorCornerTopLeft, cornerTreatment, { borderColor: cornerColor }]} />
+      <View pointerEvents="none" style={[styles.visitorCornerTopRight, cornerTreatment, { borderColor: cornerColor }]} />
+      <View pointerEvents="none" style={[styles.visitorCornerBottomLeft, cornerTreatment, { borderColor: cornerColor }]} />
+      <View pointerEvents="none" style={[styles.visitorCornerBottomRight, cornerTreatment, { borderColor: cornerColor }]} />
+      {wallConfig.cornerFrameStyle === 'double' ? <>
+        <View pointerEvents="none" style={[styles.visitorCornerInnerTopLeft, { borderColor: cornerColor }]} />
+        <View pointerEvents="none" style={[styles.visitorCornerInnerTopRight, { borderColor: cornerColor }]} />
+        <View pointerEvents="none" style={[styles.visitorCornerInnerBottomLeft, { borderColor: cornerColor }]} />
+        <View pointerEvents="none" style={[styles.visitorCornerInnerBottomRight, { borderColor: cornerColor }]} />
+      </> : null}
+    </>}
+    {showWelcome ? <>
+      {WELCOME_SPARKLES.map((sparkle, index) => <Animated.Text key={`welcome-sparkle-${index}`} pointerEvents="none" style={[styles.visitorSparkle, { left: sparkle.left, top: sparkle.top, color: sparkle.color, fontSize: sparkle.size, opacity: sparkleOpacity[index], transform: [{ translateX: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dx] }) }, { translateY: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dy] }) }, { scale: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0.15, 1.35] }) }] }]}>{sparkle.glyph}</Animated.Text>)}
+      <Animated.View pointerEvents="none" style={[styles.visitorWelcomePanel, { opacity: welcomeOpacity, transform: [{ scale: welcomeScale }] }]}>
+        <Text style={[styles.visitorWelcomeEyebrow, { color: cornerColor }]}>✦  YOU’RE IN THE MOMENT  ✦</Text>
+        <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorWelcomeText, { color: wallConfig.wallTextColor }]}>{message}</Text>
+        <Text style={[styles.visitorWelcomeHashtag, { color: wallConfig.wallTextColor }]}>{wallConfig.wallSubtitle}</Text>
+      </Animated.View>
+    </> : null}
+    {error ? <View pointerEvents="none" style={styles.visitorErrorPanel}><Text style={styles.visitorErrorText}>{error}</Text></View> : null}
+  </View>;
+}
+
 function rotateSectionFrame(section, rotation) {
   const angle = ((Number(rotation) || 0) % 360 + 360) % 360;
   const x = Number(section.x) || 0;
@@ -262,6 +706,13 @@ function rotateSectionFrame(section, rotation) {
 
 function App() {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  useEffect(() => {
+    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+      title: 'Allow camera access',
+      message: 'Camera access is used for the TV visitor welcome feature.',
+      buttonPositive: 'Allow', buttonNegative: 'Deny', buttonNeutral: 'Not now',
+    }).catch(() => {});
+  }, []);
   const [playlist, setPlaylist] = useState([]);
   const [documentIndex, setDocumentIndex] = useState(0);
   const [pdfUri, setPdfUri] = useState(null);
@@ -288,6 +739,8 @@ function App() {
   const [loginError, setLoginError] = useState('');
   const [loginButtonFocused, setLoginButtonFocused] = useState(false);
   const [homeFocused, setHomeFocused] = useState('ads');
+  const [showVisitorDiagnostics, setShowVisitorDiagnostics] = useState(false);
+  const [visitorRunKey, setVisitorRunKey] = useState(0);
   const [adsPlaylist, setAdsPlaylist] = useState([]);
   const [adsActive, setAdsActive] = useState(false);
   const [adsIndex, setAdsIndex] = useState(0);
@@ -312,7 +765,7 @@ function App() {
   // an image/PDF and a video.
   const [adsVideoReady, setAdsVideoReady] = useState(false);
   useEffect(() => {
-    if (!publishedScreen) return undefined;
+      if (!publishedScreen || showVisitorDiagnostics) return undefined;
     const timers = [];
     for (const section of publishedScreen.sections || []) {
       const items = Array.isArray(section.items) && section.items.length
@@ -329,7 +782,7 @@ function App() {
       }, seconds * 1000));
     }
     return () => timers.forEach(clearTimeout);
-  }, [publishedScreen, sectionMediaIndexes]);
+  }, [publishedScreen, sectionMediaIndexes, showVisitorDiagnostics]);
   const nextSlideRef = useRef(null);
   const loadDocumentRef = useRef(null);
   const cmsCommandRef = useRef(null);
@@ -418,6 +871,10 @@ function App() {
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showVisitorDiagnostics) {
+        setShowVisitorDiagnostics(false);
+        return true;
+      }
       if (webPlayback) {
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
@@ -440,7 +897,7 @@ function App() {
       return true;
     });
     return () => backHandler.remove();
-    }, [adsActive, cleanMode, pdfUri, webPlayback, closeViewer, markHomePlayback, stopAds]);
+    }, [adsActive, cleanMode, pdfUri, showVisitorDiagnostics, webPlayback, closeViewer, markHomePlayback, stopAds]);
 
   // Every library item points to app-private storage, so it survives source
   // picker permissions, app restarts, and TV reboots.
@@ -884,11 +1341,13 @@ function App() {
       // from CMS is immediately visible instead of remaining behind login.
       setAppAuthenticated(true);
       if (type === 'screenStop') {
+        setShowVisitorDiagnostics(false);
         setPublishedScreen(null);
         await CmsServerModule?.clearPublishedScreen?.();
         setAdsAutoSuppressed(false);
         savePlaybackIntent({ type: 'home' });
       } else if (type === 'screenClearAndAds') {
+        setShowVisitorDiagnostics(false);
         setPublishedScreen(null);
         await CmsServerModule?.clearPublishedScreen?.();
         setWebPlayback(null);
@@ -898,6 +1357,7 @@ function App() {
         savePlaybackIntent({ type: 'home' });
         await scanUsbAds();
       } else if (type === 'publishScreen') {
+        setShowVisitorDiagnostics(false);
         const config = data.config;
         if (!config || config.version !== 1 || !Array.isArray(config.sections) || config.sections.length < 1 || config.sections.length > 4) throw new Error('Screen layout must have 1 to 4 sections.');
         if (![0, 90, 180, 270].includes(Number(config.screenRotation) || 0)) throw new Error('Screen rotation must be 0°, 90°, 180°, or 270°.');
@@ -984,6 +1444,7 @@ function App() {
       } else if (type === 'livePreviewStop') {
         await CmsServerModule?.stopTvLivePreview?.(data.sessionId);
       } else if (type === 'webPlay') {
+        setShowVisitorDiagnostics(false);
         if (cmsScreenSessionId) throw new Error('Stop PC screen sharing before starting web playback.');
         if (!['web', 'youtube'].includes(data.kind) || !data.url) throw new Error('The CMS sent an invalid web playback link.');
         const webRotation = adsActive || !pdfUri ? adsRotation : rotation;
@@ -1000,19 +1461,44 @@ function App() {
         CmsServerModule?.clearSavedWebPlayback?.();
         markHomePlayback();
       } else if (type === 'uploadAds' && data.uri) {
+        setShowVisitorDiagnostics(false);
         // Rescan after every CMS upload. The scanner maintains the intended
         // source priority: pendrive Ads, public TV Ads, then CMS-saved Ads.
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
       } else if (type === 'close') {
+        setShowVisitorDiagnostics(false);
         closeViewer();
+      } else if (type === 'faceWelcomeConfig') {
+        if (!VisitorDiagnosticsModule?.saveWelcomeConfig) throw new Error('Welcome greeting configuration is unavailable in this app version.');
+        await VisitorDiagnosticsModule.saveWelcomeConfig(
+          String(data.message || ''), String(data.language || ''), String(data.cameraFacing || 'back'),
+          String(data.wallTitle || DEFAULT_WELCOME_WALL.wallTitle), String(data.wallSubtitle || DEFAULT_WELCOME_WALL.wallSubtitle),
+          String(data.wallTextColor || DEFAULT_WELCOME_WALL.wallTextColor), String(data.cornerFrameStyle || DEFAULT_WELCOME_WALL.cornerFrameStyle),
+          String(data.cornerFrameColor || DEFAULT_WELCOME_WALL.cornerFrameColor), String(data.logoBase64 || '')
+        );
+      } else if (type === 'faceDetectionStart') {
+        setVisitorRunKey((current) => current + 1);
+        setPublishedScreen(null);
+        await CmsServerModule?.clearPublishedScreen?.();
+        setWebPlayback(null);
+        CmsServerModule?.clearSavedWebPlayback?.();
+        if (adsActive) await stopAds(true);
+        else { setAdsAutoSuppressed(true); markHomePlayback(); }
+        closeViewer();
+        setShowVisitorDiagnostics(true);
+      } else if (type === 'adsMode') {
+        setShowVisitorDiagnostics(false);
       } else if (type === 'adsScan') {
+        setShowVisitorDiagnostics(false);
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
       } else if (type === 'adsStart') {
+        setShowVisitorDiagnostics(false);
         setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
         await scanUsbAds();
       } else if (type === 'adsStop') {
+        setShowVisitorDiagnostics(false);
         await stopAds();
       } else if (type === 'adsNext') {
         if (!adsActive) throw new Error('USB Ads mode is not playing.');
@@ -1139,27 +1625,28 @@ function App() {
       adsSeconds,
       adsRotation,
       screenLayoutActive: Boolean(publishedScreen),
+      visitorAssistantMode: showVisitorDiagnostics,
     });
-  }, [adsActive, adsIndex, adsPdfPage, adsPdfPageCount, adsPlaylist, adsRotation, adsSeconds, cleanMode, documentIndex, loading, page, pageCount, pdfUri, playlist, publishedScreen, rotation, timerEnabled, timerSeconds, webPlayback]);
+  }, [adsActive, adsIndex, adsPdfPage, adsPdfPageCount, adsPlaylist, adsRotation, adsSeconds, cleanMode, documentIndex, loading, page, pageCount, pdfUri, playlist, publishedScreen, rotation, showVisitorDiagnostics, timerEnabled, timerSeconds, webPlayback]);
 
   // One timeout per displayed page gives every page its configured duration.
   useEffect(() => {
     const currentItem = playlist[documentIndex];
-    if (!timerEnabled || !pdfUri || currentItem?.type === 'video' || loading) return undefined;
+    if (showVisitorDiagnostics || !timerEnabled || !pdfUri || currentItem?.type === 'video' || loading) return undefined;
     const timer = setTimeout(() => {
       nextSlideRef.current?.();
     }, timerSeconds * 1000);
     return () => clearTimeout(timer);
-  }, [timerEnabled, timerSeconds, pdfUri, cleanMode, loading, page, documentIndex, pageCount, playlist]);
+  }, [showVisitorDiagnostics, timerEnabled, timerSeconds, pdfUri, cleanMode, loading, page, documentIndex, pageCount, playlist]);
 
   // Images and each PDF page use the ad duration; native videos advance only
   // after their completion callback, so they are never cut off mid-playback.
   useEffect(() => {
     const item = adsPlaylist[adsIndex];
-    if (!adsActive || !item || item.type === 'video' || loading) return undefined;
+    if (showVisitorDiagnostics || !adsActive || !item || item.type === 'video' || loading) return undefined;
     const timeout = setTimeout(() => adsNextRef.current?.(), adsSeconds * 1000);
     return () => clearTimeout(timeout);
-  }, [adsActive, adsCycle, adsImage, adsIndex, adsPdfPage, adsPlaylist, adsSeconds, loading]);
+  }, [showVisitorDiagnostics, adsActive, adsCycle, adsImage, adsIndex, adsPdfPage, adsPlaylist, adsSeconds, loading]);
 
   // Fallback for TV launchers that do not send every native onFocus event to JS.
   useEffect(() => {
@@ -1187,13 +1674,13 @@ function App() {
   // on the home screen. Keep a matching JS focus state from the remote's
   // left/right events, so the yellow/blue active choice is always visible.
   useEffect(() => {
-    if (!appAuthenticated || pdfUri || adsActive) return undefined;
+    if (!appAuthenticated || pdfUri || adsActive || showVisitorDiagnostics) return undefined;
     const subscription = DeviceEventEmitter.addListener('onHWKeyEvent', (event) => {
       if (Number(event?.eventKeyAction) !== 0 || !['left', 'right', 'up', 'down'].includes(event?.eventType)) return;
-      setHomeFocused((current) => ['left', 'up'].includes(event.eventType) ? 'pdf' : 'ads');
+      setHomeFocused((current) => ['left', 'up'].includes(event.eventType) ? 'ads' : 'visitor-check');
     });
     return () => subscription.remove();
-  }, [adsActive, appAuthenticated, pdfUri]);
+  }, [adsActive, appAuthenticated, pdfUri, showVisitorDiagnostics]);
 
   // Remote control for Ads mode: DOWN button rotates, LEFT/RIGHT seek video
   useEffect(() => {
@@ -1295,6 +1782,10 @@ function App() {
         </View>
       </View>
     );
+  }
+
+  if (showVisitorDiagnostics) {
+    return <VisitorWelcomeScreen key={visitorRunKey} />;
   }
 
   if (publishedScreen) {
@@ -1450,7 +1941,7 @@ function App() {
       <HomeStarfield width={screenWidth} height={screenHeight} />
       <View style={[styles.content, styles.homeContent, isLandscape && styles.contentLandscape]}>
         <View style={[styles.homeMainSection, isLandscape && styles.homeMainSectionLandscape]}>
-          <Text adjustsFontSizeToFit numberOfLines={2} style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Manage Ads or show a published screen from CMS</Text>
+          <Text adjustsFontSizeToFit numberOfLines={2} style={[styles.subtitle, isLandscape && styles.subtitleLandscape]}>Choose Ads playback or Face Detection mode</Text>
           {displayDeviceId ? <Text style={styles.homeDeviceId}>DEVICE ID  <Text style={styles.homeDeviceIdValue}>{displayDeviceId}</Text></Text> : null}
           {cmsQr ? (
             <View style={[styles.homeQrBlock, { marginBottom: Math.max(12, screenHeight * 0.035) }, isLandscape && styles.homeQrBlockLandscape]}>
@@ -1467,8 +1958,18 @@ function App() {
             focusable={true}
             style={[styles.button, styles.adsStartButton, homeFocused === 'ads' && styles.buttonFocused, { paddingVertical: Math.max(12, Math.min(screenHeight * 0.026, 22)), paddingHorizontal: Math.max(30, Math.min(screenWidth * 0.055, 52)) }, isLandscape && styles.buttonLandscape]}
             onFocus={() => setHomeFocused('ads')}
-            onPress={() => chooseUsbAdsFolder().catch((error) => Alert.alert('USB Ads', error.message || 'Could not read USB Ads folder.'))}>
+            onPress={() => { setShowVisitorDiagnostics(false); chooseUsbAdsFolder().catch((error) => Alert.alert('USB Ads', error.message || 'Could not read USB Ads folder.')); }}>
             <Text style={styles.buttonText}>Ads</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessible
+            accessibilityLabel="Start Face Detection mode"
+            hasTVPreferredFocus={homeFocused === 'visitor-check'}
+            focusable
+            style={[styles.diagHomeButton, homeFocused === 'visitor-check' && styles.buttonFocused]}
+            onFocus={() => setHomeFocused('visitor-check')}
+            onPress={() => setShowVisitorDiagnostics(true)}>
+            <Text style={styles.diagHomeButtonText}>Face Detection</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1543,6 +2044,63 @@ const styles = StyleSheet.create({
   buttonFocused: { borderColor: '#FFD600', backgroundColor: '#0D6EFD', elevation: 12, transform: [{ scale: 1.08 }] },
   buttonText: { color: '#fff', fontSize: 24, fontWeight: 'bold' },
   adsStartButton: { marginTop: 18, backgroundColor: '#087B70', borderRadius: 13, borderColor: 'rgba(125,255,226,0.35)', elevation: 8 },
+  diagHomeButton: { marginTop: 13, borderRadius: 11, borderWidth: 2, borderColor: 'rgba(132,177,230,0.36)', backgroundColor: 'rgba(18,36,61,0.94)', paddingVertical: 12, paddingHorizontal: 18 },
+  diagHomeButtonText: { color: '#D9E8FA', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  visitorStage: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
+  visitorBrandRow: { position: 'absolute', top: '4%', alignSelf: 'center', maxWidth: '82%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
+  visitorLogoCircle: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, overflow: 'hidden', backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  visitorLogoImage: { width: '100%', height: '100%' },
+  visitorBrandText: { color: '#D9FFF9', fontSize: 20, letterSpacing: 2.1, fontWeight: '800', textAlign: 'center' },
+  visitorCornerTopLeft: { position: 'absolute', left: '3%', top: '3%', width: 48, height: 48, borderLeftWidth: 3, borderTopWidth: 3, borderColor: '#73F7E1', borderTopLeftRadius: 14 },
+  visitorCornerTopRight: { position: 'absolute', right: '3%', top: '3%', width: 48, height: 48, borderRightWidth: 3, borderTopWidth: 3, borderColor: '#C4A7FF', borderTopRightRadius: 14 },
+  visitorCornerBottomLeft: { position: 'absolute', left: '3%', bottom: '3%', width: 48, height: 48, borderLeftWidth: 3, borderBottomWidth: 3, borderColor: '#FFD36A', borderBottomLeftRadius: 14 },
+  visitorCornerBottomRight: { position: 'absolute', right: '3%', bottom: '3%', width: 48, height: 48, borderRightWidth: 3, borderBottomWidth: 3, borderColor: '#73F7E1', borderBottomRightRadius: 14 },
+  visitorFullFrame: { position: 'absolute', left: '3%', right: '3%', top: '3%', bottom: '3%', borderWidth: 3, borderRadius: 30 },
+  visitorCornerInnerTopLeft: { position: 'absolute', left: '5.5%', top: '5.5%', width: 28, height: 28, borderLeftWidth: 1, borderTopWidth: 1, borderTopLeftRadius: 8 },
+  visitorCornerInnerTopRight: { position: 'absolute', right: '5.5%', top: '5.5%', width: 28, height: 28, borderRightWidth: 1, borderTopWidth: 1, borderTopRightRadius: 8 },
+  visitorCornerInnerBottomLeft: { position: 'absolute', left: '5.5%', bottom: '5.5%', width: 28, height: 28, borderLeftWidth: 1, borderBottomWidth: 1, borderBottomLeftRadius: 8 },
+  visitorCornerInnerBottomRight: { position: 'absolute', right: '5.5%', bottom: '5.5%', width: 28, height: 28, borderRightWidth: 1, borderBottomWidth: 1, borderBottomRightRadius: 8 },
+  visitorSparkle: { position: 'absolute', fontWeight: '900' },
+  visitorWelcomePanel: { position: 'absolute', left: '6%', right: '6%', bottom: '7%', minHeight: 135, paddingHorizontal: 12, paddingVertical: 12, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
+  visitorWelcomeEyebrow: { color: '#73F7E1', fontSize: 17, letterSpacing: 3, fontWeight: '800', textAlign: 'center', marginBottom: 7 },
+  visitorWelcomeText: { color: '#fff', fontSize: 58, lineHeight: 68, fontWeight: '900', textAlign: 'center' },
+  visitorWelcomeHashtag: { color: '#D7D9EE', fontSize: 18, fontWeight: '600', letterSpacing: 1, textAlign: 'center', marginTop: 8 },
+  visitorErrorPanel: { position: 'absolute', left: '8%', right: '8%', bottom: '5%', padding: 14, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.72)' },
+  visitorErrorText: { color: '#fff', fontSize: 20, textAlign: 'center' },
+  diagScreen: { flex: 1, backgroundColor: '#071024', paddingHorizontal: '5%', paddingTop: '3%', paddingBottom: 14 },
+  diagHeader: { flexDirection: 'row', alignItems: 'center', gap: 18, maxWidth: 1400, width: '100%', alignSelf: 'center', marginBottom: 12 },
+  diagEyebrow: { color: '#61BFFF', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
+  diagTitle: { color: '#F4F8FF', fontWeight: '800', marginTop: 4 },
+  diagSubtitle: { color: '#9DB0CA', fontSize: 14, marginTop: 3 },
+  diagClose: { backgroundColor: '#152844', borderWidth: 2, borderColor: '#385477', borderRadius: 10, paddingHorizontal: 21, paddingVertical: 12 },
+  diagCloseText: { color: '#F2F7FF', fontWeight: '700', fontSize: 16 },
+  diagBody: { alignSelf: 'center', width: '100%', maxWidth: 1400, gap: 14, paddingBottom: 18 },
+  diagColumn: { gap: 14 },
+  diagCard: { backgroundColor: 'rgba(14,28,49,0.96)', borderColor: 'rgba(95,145,205,0.25)', borderWidth: 1, borderRadius: 14, padding: 16, gap: 11 },
+  permissionSetupRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(140,174,213,0.13)', paddingTop: 11 },
+  permissionSetupCopy: { flex: 1, minWidth: 220, gap: 5 },
+  permissionHelp: { color: '#FFD879', fontSize: 12, lineHeight: 17, marginTop: 2 },
+  diagSectionTitle: { color: '#F2F7FF', fontSize: 19, fontWeight: '800' },
+  diagHint: { color: '#AEBED2', fontSize: 13, lineHeight: 19 },
+  diagRow: { borderTopWidth: 1, borderTopColor: 'rgba(140,174,213,0.13)', paddingTop: 10, gap: 4 },
+  diagRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  diagRowTitle: { color: '#AFC2DC', fontSize: 12, fontWeight: '700', flex: 1 },
+  diagStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  diagValue: { color: '#EFF5FF', fontSize: 14, fontWeight: '700' },
+  diagDetail: { color: '#9DB0CA', fontSize: 12, lineHeight: 17 },
+  diagCamera: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(140,174,213,0.13)' },
+  diagButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  diagButton: { backgroundColor: '#087B70', borderColor: '#37C5AD', borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, alignSelf: 'flex-start' },
+  diagStopButton: { backgroundColor: '#7E3342', borderColor: '#D66B7A', borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, alignSelf: 'flex-start' },
+  diagSmallButton: { backgroundColor: '#1D4168', borderColor: '#4779AD', borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
+  diagButtonText: { color: '#F5FAFF', fontSize: 12, fontWeight: '800' },
+  diagFootnote: { color: '#778CA8', fontSize: 11 },
+  diagNotice: { borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,198,82,0.35)', backgroundColor: 'rgba(53,43,20,0.45)', padding: 14, gap: 7 },
+  welcomeInput: { minHeight: 54, maxHeight: 110, backgroundColor: '#0A1424', color: '#F3F7FF', borderWidth: 1, borderColor: '#385477', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, textAlignVertical: 'top' },
+  welcomeLanguageSelected: { borderColor: '#55E0B0', backgroundColor: '#15524B' },
+  welcomeFallback: { color: '#FFFFFF', backgroundColor: '#17375B', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 19, fontWeight: '700', textAlign: 'center' },
+  diagNoticeTitle: { color: '#FFD879', fontWeight: '800', fontSize: 14 },
+  diagError: { color: '#FF9696', fontSize: 13, alignSelf: 'center', marginTop: 4, textAlign: 'center' },
   adsStartButtonLandscape: { marginTop: 0 },
   adsScreen: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   ipOverlay: { position: 'absolute', bottom: 10, right: 10, color: 'rgba(255,255,255,0.3)', fontSize: 12, fontWeight: '400' },

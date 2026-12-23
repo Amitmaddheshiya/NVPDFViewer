@@ -78,6 +78,9 @@ The ticker supports enabled/disabled, top/bottom placement, message, text size, 
 - Supports website and YouTube playback when the TV can reach the requested service.
 - Provides remote control key handling for playback actions (including the Ads and web playback actions implemented in `App.js`).
 - Can render a published multi-section screen, including per-section image/video playlists, web/YouTube, and a live-share receiver.
+- Visitor Welcome Wall mode opens the selected front, back, or exposed external camera and runs the bundled face detector locally. A face present for about 700 ms triggers one spoken CMS greeting; a gap of about 1.6 seconds marks that visitor as gone and allows the next arrival to trigger another greeting. Detection checks frames about every 300 ms while Face Scan mode is open. The welcome text and firework animation show for up to 6.5 seconds.
+- The Welcome Wall displays CMS-saved title, caption/hashtag, text color, and a selectable corner frame (neon brackets, double brackets, dashed brackets, or full outline). CMS can upload a PNG/JPG/WebP logo; the browser resizes it to 256×256 PNG and the TV stores one copy in app-private files, then shows it in a circle beside the title. Replacing the logo overwrites that file.
+- Camera frames are processed in memory for face presence. The visitor flow does not save face photos, visitor identity, or visit history. The greeting uses Android TextToSpeech and does not capture microphone audio.
 - Reports player state, storage/device information, and recent playback errors to the CMS.
 
 The old separate CMS PDF & media library panel is not part of the current CMS feature set. PDFs can still be used by the Ads player and the Android viewer's own PDF flow.
@@ -91,6 +94,7 @@ The old separate CMS PDF & media library panel is not part of the current CMS fe
 - Edits and publishes section layouts, global rotation, equal section sizing, ticker settings, and media playlists.
 - Starts and stops PC or Android phone screen sharing.
 - Browses and manages selected TV storage using the storage controls. The TV storage panel starts collapsed and opens from its heading; its open/closed preference is saved in the current browser profile.
+- Configures the Visitor Welcome Wall under TV storage: greeting text/language, camera facing, title, caption/hashtag, text color, corner frame design/color, and an optional circular logo. **Save Welcome Wall** persists the configuration on each selected TV; **Face Scan** stops active playback and opens the saved camera.
 - Uses authenticated sessions and provides the TV's CA certificate download from the login page.
 
 ### Screen layout geometry
@@ -212,6 +216,7 @@ USB Ads have priority when the scanner finds USB content; TV internal Ads and CM
 - Published screen configuration is synchronously written to TV app-private preferences before publish is acknowledged. Normal process restart should therefore reload the last saved configuration.
 - Section media is stored as files on the TV; the layout stores local file URIs.
 - Viewer settings, Ads rotation, web playback, playlist information, and the last playback intent have separate saved values.
+- Visitor Welcome Wall settings are stored in app-private preferences. Its optional 256×256 logo is one app-private image file; replacing it overwrites the previous logo. Camera frames and visitor events are not persisted.
 - Boot and USB mount receivers try to launch the app. Vendor TV firmware can block automatic background launches; choose the app as the TV's Home app or enable the vendor's auto-start permission if required.
 
 ### What is not durable / requires connectivity
@@ -245,6 +250,9 @@ After installing a new APK or changing persistence code, test on the actual targ
 | `DeviceDiscoveryManager.java` | LAN discovery, identity, device status and heartbeat | Changing discovery, online/offline tracking, device identity, or host metadata. |
 | `FilePickerModule.java` | PDF/file picking and Ads scan/storage | Changing supported local media, USB scan, folder paths, or Ads cleanup. |
 | `PDFRendererModule.java` | Native PDF page rendering | Changing PDF page bitmap/render behavior. |
+| `VisitorDiagnosticsModule.java` | Visitor camera permission/listing, welcome configuration persistence, logo file, offline TTS, and visitor speech events | Changing Visitor Welcome Wall settings, logo handling, or spoken greetings. |
+| `VisitorFaceDetectionEngine.java` | Camera2 frame stream and bundled ML Kit face-presence detection | Changing visitor arrival/gone timing, camera selection, or frame processing. Keep camera frames in memory. |
+| `VisitorCameraPreviewView.java` / manager | Live camera surface used by the Welcome Wall | Changing the TV camera preview surface. The Welcome Wall text, fireworks, logo, and corner frame are rendered in `App.js`. |
 | `CmsWebPlaybackView.java` / manager | Android WebView playback for website and YouTube | Changing in-TV web rendering. Validate URL handling and playback failures. |
 | `ScreenShareReceiverView.java` / manager | TV-side WebRTC screen receiver embedded in React Native | Changing PC/phone live stream rendering or signaling callback. |
 | `MobileScreenShareActivity.java` | Handles the `nvpdf://mobile-screen-share` deep link and Android capture permission flow | Changing phone share launch/permission UX. |

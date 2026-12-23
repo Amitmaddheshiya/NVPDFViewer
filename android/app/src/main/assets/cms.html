@@ -134,6 +134,10 @@
     .button-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 9px; }
     .field-row { display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: 8px; margin-top: 11px; }
     .field-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .welcome-config-block { margin-top: 0; padding: 0; border: 0; background: transparent; }
+    .welcome-config-block p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .welcome-config-block .field-row { grid-template-columns: minmax(180px, 2fr) minmax(145px, 1fr) minmax(135px, 1fr) auto auto; align-items: end; }
+    .welcome-config-message { min-width: 0; }
     .status-strip { min-height: 24px; margin: 14px 2px 0; color: var(--muted); overflow-wrap: anywhere; }
     .status-strip.good { color: var(--good); }
     .status-strip.bad { color: var(--bad); }
@@ -523,6 +527,7 @@
       .storage-subsection .storage-list { max-height: 220px; }
       .workspace .button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
       .workspace .field-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px; margin-top: 7px; }
+      .welcome-config-block .field-row { grid-template-columns: minmax(0, 1fr); }
       .workspace .field-note { font-size: 10px; }
       #cms > #workspace > .column:nth-child(2) > .panel .storage-list { max-height: 235px; }
     }
@@ -1090,6 +1095,7 @@
             <button id="adsRotateButton" data-command="adsRotate">Rotate Ads 0°</button><button data-command="adsStop" class="danger">Stop Ads</button>
             <button data-command="adsBackward">Video −10s</button><button data-command="adsForward">Video +10s</button>
             <button data-command="clearAds" class="danger">Clear CMS Ads</button>
+            <button data-command="adsMode">Return to Ads Mode</button>
           </div>
           <div class="field-row"><input id="adsSeconds" type="number" min="1" max="3600" value="10" aria-label="Ads image and PDF duration in seconds"><button id="setAdsSecondsButton" type="button">Set Ads duration</button></div>
           <div class="field-row"><input id="adsFiles" type="file" accept="application/pdf,image/*,video/*,.mkv,.avi,.ts" multiple aria-label="Choose Ads files"><button id="uploadAdsButton" class="primary" type="button">Upload Ads</button></div>
@@ -1105,6 +1111,33 @@
           <summary class="panel-heading"><div><h2>TV storage</h2><p>Storage for selected TVs. Select all to show this TV only.</p></div><span class="storage-disclosure-chevron" aria-hidden="true">⌄</span></summary>
           <div id="storageDevices" class="storage-devices"><div class="empty">Select a TV to browse its storage.</div></div>
         </details>
+        <section id="visitorWelcomePanel" class="panel visitor-welcome-panel">
+          <div class="panel-heading"><div><h2>NextView Welcome Wall</h2><p>Customize what visitors see on the TV and save it to selected TVs.</p></div></div>
+          <div class="welcome-config-block">
+            <p>Face Scan stops current playback and opens the saved camera.</p>
+            <div class="field-row">
+              <label class="welcome-config-message">Welcome message<input id="visitorWelcomeMessage" type="text" maxlength="180" value="Welcome to NextView, sir." aria-label="Visitor welcome message"></label>
+              <label>Voice language<select id="visitorWelcomeLanguage" aria-label="Visitor welcome voice language"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi (India)</option></select></label>
+              <label>Camera<select id="visitorCameraFacing" aria-label="Visitor camera"><option value="front">Front camera</option><option value="back" selected>Back camera</option></select></label>
+              <button id="saveVisitorWelcomeButton" class="primary" type="button">Save Welcome Wall</button>
+              <button data-command="faceDetectionStart" class="primary" type="button">Face Scan</button>
+            </div>
+            <div class="field-row">
+              <label>Wall title<input id="welcomeWallTitle" type="text" maxlength="48" value="NEXTVIEW · WELCOME WALL" aria-label="Welcome wall title"></label>
+              <label>Hashtag / caption<input id="welcomeWallSubtitle" type="text" maxlength="72" value="Capture this moment · #NextViewWelcome" aria-label="Welcome wall hashtag and caption"></label>
+            </div>
+            <div class="field-row">
+              <label>Text color<input id="welcomeWallTextColor" type="color" value="#FFFFFF" aria-label="Welcome wall text color"></label>
+              <label>Corner design<select id="welcomeCornerFrameStyle" aria-label="Corner frame design"><option value="neon">Neon brackets</option><option value="double">Double brackets</option><option value="dashed">Dashed brackets</option><option value="full">Full screen outline</option></select></label>
+              <label>Corner frame color<input id="welcomeCornerFrameColor" type="color" value="#73F7E1" aria-label="Corner frame color"></label>
+            </div>
+            <div class="field-row">
+              <label>Circle logo<input id="welcomeWallLogoFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload welcome wall logo"></label>
+              <div id="welcomeWallLogoNote" class="field-note">Upload a logo to show it in a circle beside the wall title.</div>
+            </div>
+            <div id="visitorWelcomeStatus" class="field-note" role="status" aria-live="polite">Choose a message and language, then save to selected TVs.</div>
+          </div>
+        </section>
         <section id="healthPanel" class="panel" aria-label="TV health and playback errors">
           <div class="panel-heading"><div><h2>TV health &amp; playback errors</h2><p>Live details for the selected TVs.</p></div></div>
           <div id="healthDevices" class="health-device-list"><div class="empty">Select a connected TV to view its health.</div></div>
@@ -1126,6 +1159,21 @@
     (() => {
       'use strict';
       const $ = (id) => document.getElementById(id);
+      try {
+        const savedWelcome = JSON.parse(localStorage.getItem('nvCmsVisitorWelcome') || 'null');
+        if (savedWelcome?.message && ['en-IN', 'hi-IN'].includes(savedWelcome.language)) {
+          $('visitorWelcomeMessage').value = savedWelcome.message;
+          $('visitorWelcomeLanguage').value = savedWelcome.language;
+          $('visitorCameraFacing').value = savedWelcome.cameraFacing === 'front' ? 'front' : 'back';
+          $('welcomeWallTitle').value = savedWelcome.wallTitle || $('welcomeWallTitle').value;
+          $('welcomeWallSubtitle').value = savedWelcome.wallSubtitle || $('welcomeWallSubtitle').value;
+          $('welcomeWallTextColor').value = /^#[\da-f]{6}$/i.test(savedWelcome.wallTextColor || '') ? savedWelcome.wallTextColor : $('welcomeWallTextColor').value;
+          const savedCornerFrameStyle = savedWelcome.cornerFrameStyle || savedWelcome.wallFrameStyle;
+          $('welcomeCornerFrameStyle').value = ['neon','double','dashed','full'].includes(savedCornerFrameStyle) ? savedCornerFrameStyle : 'neon';
+          $('welcomeCornerFrameColor').value = /^#[\da-f]{6}$/i.test(savedWelcome.cornerFrameColor || savedWelcome.wallFrameColor || '') ? (savedWelcome.cornerFrameColor || savedWelcome.wallFrameColor) : $('welcomeCornerFrameColor').value;
+          if (savedWelcome.logoBase64) $('welcomeWallLogoNote').textContent = 'A logo is saved. Choose another image to replace it.';
+        }
+      } catch (_) { }
       const devicePickerPanel = $('devicesPanel');
       const liveSharePanel = $('screenSharePanel');
       const healthPanel = $('healthPanel');
@@ -2316,9 +2364,56 @@
       document.querySelectorAll('[data-command]').forEach((button) => button.addEventListener('click', () => {
         const type = button.dataset.command;
         if (type === 'clearAds' && !confirm('Clear CMS-uploaded Ads on every selected TV?')) return;
-        const labels = { adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads' };
+        const labels = { faceDetectionStart: 'Start Face Scan', adsMode: 'Return to Ads mode', adsScan: 'Scan Ads', adsStart: 'Start Ads loop', adsPrevious: 'Previous ad', adsNext: 'Next ad', adsRotate: 'Rotate Ads', adsStop: 'Stop Ads', adsBackward: 'Seek backward', adsForward: 'Seek forward', clearAds: 'Clear CMS Ads' };
         runCommand(type, {}, labels[type] || type);
       }));
+      $('saveVisitorWelcomeButton').addEventListener('click', async () => {
+        const message = $('visitorWelcomeMessage').value.trim();
+        const language = $('visitorWelcomeLanguage').value;
+        const cameraFacing = $('visitorCameraFacing').value;
+        const wallTitle = $('welcomeWallTitle').value.trim();
+        const wallSubtitle = $('welcomeWallSubtitle').value.trim();
+        const wallTextColor = $('welcomeWallTextColor').value;
+        const cornerFrameStyle = $('welcomeCornerFrameStyle').value;
+        const cornerFrameColor = $('welcomeCornerFrameColor').value;
+        const status = $('visitorWelcomeStatus');
+        if (!message || message.length > 180) { status.textContent = 'Enter a welcome message from 1 to 180 characters.'; return; }
+        if (!wallTitle || wallTitle.length > 48 || !wallSubtitle || wallSubtitle.length > 72) { status.textContent = 'Enter a wall title (1–48 characters) and caption (1–72 characters).'; return; }
+        status.textContent = 'Saving welcome greeting to selected TVs…';
+        $('saveVisitorWelcomeButton').disabled = true;
+        try {
+          const chosenLogo = $('welcomeWallLogoFile').files?.[0];
+          let logoBase64 = '';
+          if (chosenLogo) {
+            if (!/^image\/(png|jpeg|webp)$/.test(chosenLogo.type)) throw new Error('Choose a PNG, JPG, or WebP logo image.');
+            if (chosenLogo.size > 8 * 1024 * 1024) throw new Error('Choose a logo image smaller than 8 MB.');
+            const imageUrl = URL.createObjectURL(chosenLogo);
+            try {
+              const image = new Image();
+              await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('Could not read the selected logo image.')); image.src = imageUrl; });
+              const scale = Math.min(256 / image.naturalWidth, 256 / image.naturalHeight);
+              const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 256;
+              const context = canvas.getContext('2d');
+              context.drawImage(image, (256 - image.naturalWidth * scale) / 2, (256 - image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
+              logoBase64 = canvas.toDataURL('image/png').split(',')[1] || '';
+            } finally { URL.revokeObjectURL(imageUrl); }
+            if (logoBase64.length > 650000) throw new Error('The resized logo is too large. Use a simpler logo image.');
+          } else {
+            try { logoBase64 = JSON.parse(localStorage.getItem('nvCmsVisitorWelcome') || 'null')?.logoBase64 || ''; } catch (_) { }
+          }
+          const config = { message, language, cameraFacing, wallTitle, wallSubtitle, wallTextColor, cornerFrameStyle, cornerFrameColor, logoBase64 };
+          const results = await runCommand('faceWelcomeConfig', config, 'Save NextView Welcome Wall');
+          if (results?.length && results.every((result) => result.ok)) {
+            try { localStorage.setItem('nvCmsVisitorWelcome', JSON.stringify(config)); } catch (_) { }
+            status.textContent = `Saved welcome wall and ${cameraFacing} camera to ${results.length} selected TV(s).`;
+          } else status.textContent = 'One or more TVs did not save the welcome greeting. Check command results and retry.';
+        } catch (error) { status.textContent = error?.message || 'Could not save the welcome greeting.'; }
+        finally { $('saveVisitorWelcomeButton').disabled = false; }
+      });
+      $('welcomeWallLogoFile').addEventListener('change', () => {
+        const file = $('welcomeWallLogoFile').files?.[0];
+        $('welcomeWallLogoNote').textContent = file ? `${file.name} will be resized and saved inside each selected TV.` : 'Upload a logo to show it in a circle beside the wall title.';
+      });
       $('setAdsSecondsButton').addEventListener('click', () => runCommand('adsSeconds', { seconds: Number($('adsSeconds').value) }, 'Set Ads duration'));
       $('selectAllButton').addEventListener('click', () => { selectedIds = new Set(connectedDevices().map((d) => d.id)); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });
       $('clearSelectionButton').addEventListener('click', () => { selectedIds.clear(); saveSelection(); renderDevices(); updateSummary(); renderStoragePanels(); });

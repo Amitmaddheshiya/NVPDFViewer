@@ -23,8 +23,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Launcher packages use this to recognize an icon update. Keep it
         // increasing for each APK that is installed over an older build.
-        versionCode 10
-        versionName "1.0.9"
+        versionCode 11
+        versionName "1.1.0"
     }
 
     signingConfigs {
@@ -58,6 +58,8 @@ dependencies {
     implementation("com.facebook.react:react-android")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
+    // Bundled ML Kit model: face detection stays available without Play Services downloads.
+    implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.android.exoplayer:exoplayer:2.19.1")
     // Native Android MediaProjection sender for phone-to-TV screen sharing.

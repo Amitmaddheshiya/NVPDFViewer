@@ -16,12 +16,15 @@ public class HardwareKeyPackage implements ReactPackage {
     public List<NativeModule> createNativeModules(@NonNull ReactApplicationContext reactContext) {
         List<NativeModule> modules = new ArrayList<>();
         modules.add(new HardwareKeyModule(reactContext));
+        modules.add(new VisitorDiagnosticsModule(reactContext));
         return modules;
     }
 
     @NonNull
     @Override
     public List<ViewManager> createViewManagers(@NonNull ReactApplicationContext reactContext) {
-        return Collections.emptyList();
+        List<ViewManager> managers = new ArrayList<>();
+        managers.add(new VisitorCameraPreviewViewManager());
+        return managers;
     }
 }
