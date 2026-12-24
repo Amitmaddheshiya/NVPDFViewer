@@ -15,8 +15,17 @@ Android TV / Google TV app for displaying PDFs and USB advertising media, with a
 - PDF rendering at TV resolution, with playlist persistence after restart.
 - USB Ads auto-scan: put supported files in `Pendrive/Ads/`; images and PDF pages use the selected duration, while videos advance after completion.
 - Local CMS: PDF upload, viewer controls, timer controls, USB Ads controls, current playback status, and dark/light theme.
+- TV health and playback errors show one selected TV at a time; scroll vertically to view the other TVs.
+- Published Screen supports one to four positioned sections, including Face Scan or Avatar Welcome as a selectable `Content` type. Those visitor sections use the TV's saved welcome settings and share its single face detection camera session, so a layout can contain at most one. Their camera preview, greeting, avatar, title, and Ask Q controls scale to the section bounds. Visitor sections do not require `NVScreenMedia` folders; storage checks apply only to media sections.
+- The saved CMS welcome message stays visible in a styled panel in both Face Scan and Avatar Welcome. Face detection triggers its spoken greeting and a short celebratory sparkle animation; the text remains visible between visitors.
+- CMS has independent welcome-message and navbar font-size controls from 18 to 100 px. The title sits in a full-width strip attached to the top edge with extra top and bottom padding. Full-screen and full-canvas published visitor sections use saved sizes; smaller embedded sections scale them with their viewport. The title wraps before auto-fitting, and the greeting panel/navbar grow with larger settings.
+- Avatar Welcome and Face Scan use a locally bundled Three.js full-body cartoon greeter. A detected visitor triggers a smooth Namaste bow and speaks the CMS welcome message. Drag rotates the avatar; pinch or mouse wheel zooms it. The Three.js runtime and OrbitControls are bundled into the APK, so the avatar does not need TV internet access. TVs with WebGL show the 3D version; an inline SVG fallback keeps the avatar visible and interactive if WebGL cannot start. Microphone access is requested only if a visitor taps **Ask by voice**; selecting a saved question does not need the microphone.
 - Password-protected CMS sessions and app login.
 - TV stays awake while the viewer is open.
+- Stale partial upload chunks are cleaned after 24 hours; old app-private uploads are removed only when saved playback and published content no longer reference them.
+- The circular **Ask** button has a speech-bubble question icon and no surrounding panel. It aligns with the greeting panel's bottom edge and opens a full-screen scrollable FAQ list; tapping a question shows and speaks its answer without microphone permission, then returns to the list. Voice questions use a separate action and the page closes after 12 seconds without activity.
+- The Welcome Wall FAQ editor starts with 30 editable corporate office questions and answers, then reads saved FAQs from every selected connected TV. TVs with fewer than 30 legacy FAQ pairs merge in missing defaults once while keeping saved custom pairs; CMS reports any differences or unavailable TVs. Editing stays local until **Save Welcome Wall** applies the list to selected TVs.
+- TV action buttons support touch and remote input; the **Ask** button stays enabled even when no FAQ has been saved and displays microphone/speech-service errors.
 - Remote control support for Ads mode: DOWN button rotates content, LEFT/RIGHT buttons seek videos by 10 seconds.
 - Video rotation support using ExoPlayer with TextureView for proper content rotation.
 
@@ -50,6 +59,7 @@ Android TV / Google TV app for displaying PDFs and USB advertising media, with a
 
 ```powershell
 npm install
+npm run build:visitor-avatar
 npm run start
 ```
 
@@ -79,6 +89,8 @@ The APK is created under `android/app/build/outputs/apk/release/`.
 
 - `App.js` - TV UI, PDF viewer, ads player, and CMS command handling.
 - `android/app/src/main/assets/cms.html` - browser-based CMS interface.
+- `tools/visitor-avatar-renderer.js`, `android/app/src/main/assets/visitor_avatar.html`, and `android/app/src/main/assets/visitor_avatar_runtime.js` - Three.js avatar renderer source, local WebView shell, and bundled runtime. Run `npm run build:visitor-avatar` after changing the renderer. The bundled library's MIT notice is in `THREE_LICENSE.txt`.
+- `VisitorAvatarView.java` and `VisitorAvatarViewManager.java` - Android WebView bridge for the local avatar, greeting gesture, and speaking state.
 - `CmsServerModule.java` / `CmsHttpServer.java` - local CMS server and authentication.
 - `PDFRendererModule.java` - native PDF rendering.
 - `FilePickerModule.java` - PDF import and USB Ads scanning.
@@ -86,6 +98,7 @@ The APK is created under `android/app/build/outputs/apk/release/`.
 
 ## 9. Notes
 
+- For TV power-on launch, install an APK with the overlay-access declaration, open NVPDF, and select **Allow TV boot launch** on its home screen. Enable NVPDF in Android's **Display over other apps** settings. After Android completes startup and unlocks the user, the boot receiver opens the viewer and it restores the last saved mode: published screen, Ads scan/playback, Face Scan, or Avatar Welcome. The app does not draw a floating window; Android may permit its boot receiver to open the viewer when this special access is granted. Some TV firmware also requires its own Auto-start setting or NVPDF as the Home app.
 - CMS is intended for the same trusted local network as the TV.
 - A normal Android APK cannot silently install other APKs; that requires managed-device or OEM support.
 - Test the release APK on each target TV model because Android TV launchers and USB-storage behavior vary by manufacturer.

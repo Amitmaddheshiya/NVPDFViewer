@@ -2,6 +2,7 @@ package com.nextview.pdfviewer;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
@@ -17,6 +18,9 @@ import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.annotation.NonNull;
@@ -38,6 +42,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** On-device hardware checks used by the Visitor Assistant compatibility page. */
 public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
@@ -48,19 +54,59 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
     private static final String WALL_TITLE_KEY = "wall_title";
     private static final String WALL_SUBTITLE_KEY = "wall_subtitle";
     private static final String WALL_TEXT_COLOR_KEY = "wall_text_color";
-    private static final String CORNER_FRAME_STYLE_KEY = "corner_frame_style";
-    private static final String CORNER_FRAME_COLOR_KEY = "corner_frame_color";
     private static final String WALL_LOGO_URI_KEY = "wall_logo_uri";
+    private static final String AVATAR_MODE_KEY = "avatar_mode";
+    private static final String FAQ_JSON_KEY = "faq_json";
+    private static final String FAQ_DEFAULTS_INITIALIZED_KEY = "faq_defaults_v1_initialized";
+    private static final String FAQ_DEFAULTS_VERSION_KEY = "faq_defaults_version";
+    private static final int FAQ_DEFAULTS_VERSION = 2;
+    private static final String WALL_HEADER_BACKGROUND_COLOR_KEY = "wall_header_background_color";
+    private static final String WALL_HEADER_TEXT_COLOR_KEY = "wall_header_text_color";
+    private static final String WALL_HEADER_FONT_SIZE_KEY = "wall_header_font_size";
+    private static final String WELCOME_MESSAGE_FONT_SIZE_KEY = "welcome_message_font_size";
+    private static final String AVATAR_SCREEN_BACKGROUND_COLOR_KEY = "avatar_screen_background_color";
     private static final String DEFAULT_WELCOME_MESSAGE = "Welcome to NextView, sir.";
     private static final String DEFAULT_WELCOME_LANGUAGE = "en-IN";
     private static final String DEFAULT_WALL_TITLE = "NEXTVIEW · WELCOME WALL";
     private static final String DEFAULT_WALL_SUBTITLE = "Capture this moment · #NextViewWelcome";
     private static final String DEFAULT_WALL_TEXT_COLOR = "#FFFFFF";
-    private static final String DEFAULT_CORNER_FRAME_STYLE = "neon";
-    private static final String DEFAULT_CORNER_FRAME_COLOR = "#73F7E1";
+    private static final String[][] DEFAULT_VISITOR_FAQS = {
+            {"How can I get help at the office?", "Please tell reception who you are meeting or which team you need. They can contact the right person."},
+            {"What are the office hours?", "Office hours vary by location. Please check your appointment invitation or ask reception."},
+            {"Where is the office located?", "Please use the address in your meeting invitation. Reception can confirm the correct entrance."},
+            {"Do I need an appointment to visit?", "Please arrange an appointment before visiting so your host can prepare for your arrival."},
+            {"How do I check in as a visitor?", "At reception, share your name, company, and host's name, then follow the visitor check-in instructions."},
+            {"What identification should I bring?", "Please keep a valid photo ID ready. Site security may ask to verify your visit."},
+            {"Where should I wear my visitor badge?", "Keep your visitor badge visible while inside the office and return it to reception when you leave."},
+            {"How do I contact the person I am meeting?", "Please tell reception your host's name. They can contact your host and let them know you have arrived."},
+            {"Where can I wait for my host?", "Please wait in the visitor area near reception until your host comes to meet you."},
+            {"What should I do if I am running late?", "Please contact your host using the details in your appointment invitation, or let reception know when you arrive."},
+            {"Is guest Wi-Fi available?", "Ask your host or reception for the approved guest Wi-Fi access instructions."},
+            {"Where is the nearest restroom?", "Please ask reception for directions to the nearest visitor restroom."},
+            {"Where is my meeting room?", "Your host or reception can confirm the meeting room and guide you there."},
+            {"Where can visitors park?", "Please follow the visitor parking signs or check with your host or reception before parking."},
+            {"Is there an accessible entrance?", "Please contact reception for the accessible entrance and any assistance you may need."},
+            {"Where should I leave a delivery?", "Please hand deliveries to reception or the approved delivery point. Do not leave packages unattended."},
+            {"Where can I report a lost item?", "Please report lost or found items to reception or the site security desk."},
+            {"What should I do in an emergency?", "Follow the posted emergency instructions, alert site security, and contact local emergency services if needed."},
+            {"Where can I get help from security?", "Please contact the site security desk or ask reception to reach the security team."},
+            {"Can I bring food into the office?", "Please follow the office food and visitor policies. Your host or reception can confirm the rules for this site."},
+            {"Where can I get drinking water?", "Please ask reception or your host where the nearest drinking water point is."},
+            {"How do I find public transport nearby?", "Please check a local transport service for current routes, or ask reception for general directions."},
+            {"How can I apply for a job here?", "Please check the company's official careers page for current openings and application instructions."},
+            {"How do I contact Human Resources?", "Please ask reception to direct your enquiry to Human Resources. Employees can use the internal staff directory."},
+            {"Who can help with a technical issue?", "Please contact your company IT support channel or ask your host to connect you with the support team."},
+            {"Can I print or scan a document?", "Please ask your host or the office support team about visitor printing and scanning."},
+            {"Can I access the office after hours?", "After-hours access may need prior approval. Please arrange it with your host and follow site security rules."},
+            {"May I take photos inside the office?", "Please ask your host before taking photos and follow all posted privacy and security notices."},
+            {"Where should I go for a job interview?", "Please check in at reception and share the interviewer's name. They can notify your interviewer."},
+            {"How can I share feedback about my visit?", "Please share your feedback with reception or your host so it can be passed to the right team."}
+    };
     private final ExecutorService cameraExecutor = Executors.newSingleThreadExecutor();
     private TextToSpeech tts;
     private boolean ttsReady;
+    private SpeechRecognizer speechRecognizer;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<TtsReady> ttsWaiters = new ArrayList<>();
     private final VisitorFaceDetectionEngine faceEngine;
 
@@ -82,6 +128,7 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
     @NonNull @Override public String getName() { return "VisitorDiagnosticsModule"; }
 
     @Override public void invalidate() {
+        stopRecognitionOnMainThread();
         if (tts != null) { tts.shutdown(); tts = null; }
         synchronized (this) { ttsReady = false; ttsWaiters.clear(); }
         faceEngine.close();
@@ -252,25 +299,101 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
     @com.facebook.react.bridge.ReactMethod
     public void getWelcomeConfig(Promise promise) {
         try {
-            android.content.SharedPreferences prefs = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE);
+            JSONObject config = savedWelcomeConfigSnapshot(getReactApplicationContext());
             WritableMap result = Arguments.createMap();
-            result.putString("message", prefs.getString(WELCOME_MESSAGE_KEY, DEFAULT_WELCOME_MESSAGE));
-            result.putString("language", prefs.getString(WELCOME_LANGUAGE_KEY, DEFAULT_WELCOME_LANGUAGE));
-            result.putString("cameraFacing", prefs.getString(CAMERA_FACING_KEY, "back"));
-            result.putString("wallTitle", prefs.getString(WALL_TITLE_KEY, DEFAULT_WALL_TITLE));
-            result.putString("wallSubtitle", prefs.getString(WALL_SUBTITLE_KEY, DEFAULT_WALL_SUBTITLE));
-            result.putString("wallTextColor", prefs.getString(WALL_TEXT_COLOR_KEY, DEFAULT_WALL_TEXT_COLOR));
-            result.putString("cornerFrameStyle", prefs.getString(CORNER_FRAME_STYLE_KEY, prefs.getString("wall_frame_style", DEFAULT_CORNER_FRAME_STYLE)));
-            result.putString("cornerFrameColor", prefs.getString(CORNER_FRAME_COLOR_KEY, prefs.getString("wall_frame_color", DEFAULT_CORNER_FRAME_COLOR)));
-            String logoUri = prefs.getString(WALL_LOGO_URI_KEY, null);
-            if (logoUri == null) result.putNull("wallLogoUri"); else result.putString("wallLogoUri", logoUri);
+            result.putString("message", config.optString("message", DEFAULT_WELCOME_MESSAGE));
+            result.putString("language", config.optString("language", DEFAULT_WELCOME_LANGUAGE));
+            result.putString("cameraFacing", config.optString("cameraFacing", "back"));
+            result.putString("wallTitle", config.optString("wallTitle", DEFAULT_WALL_TITLE));
+            result.putString("wallSubtitle", config.optString("wallSubtitle", DEFAULT_WALL_SUBTITLE));
+            result.putString("wallTextColor", config.optString("wallTextColor", DEFAULT_WALL_TEXT_COLOR));
+            result.putString("wallHeaderBackgroundColor", config.optString("wallHeaderBackgroundColor", "#142238"));
+            result.putString("wallHeaderTextColor", config.optString("wallHeaderTextColor", "#FFFFFF"));
+            result.putInt("wallHeaderFontSize", config.optInt("wallHeaderFontSize", 28));
+            result.putInt("welcomeMessageFontSize", config.optInt("welcomeMessageFontSize", 52));
+            result.putString("avatarScreenBackgroundColor", config.optString("avatarScreenBackgroundColor", "#0B1020"));
+            result.putString("avatarMode", config.optString("avatarMode", "welcome"));
+            result.putString("faqJson", config.optString("faqJson", "[]"));
+            if (config.isNull("wallLogoUri")) result.putNull("wallLogoUri"); else result.putString("wallLogoUri", config.optString("wallLogoUri"));
             promise.resolve(result);
         } catch (Exception e) { promise.reject("WELCOME_CONFIG_READ_FAILED", e); }
     }
 
+    static JSONObject savedWelcomeConfigSnapshot(Context context) throws Exception {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE);
+        String faqJson = prefs.getString(FAQ_JSON_KEY, null);
+        if (prefs.getInt(FAQ_DEFAULTS_VERSION_KEY, 0) < FAQ_DEFAULTS_VERSION) {
+            faqJson = mergeDefaultVisitorFaqJson(faqJson);
+            if (!prefs.edit().putString(FAQ_JSON_KEY, faqJson == null ? "[]" : faqJson)
+                    .putBoolean(FAQ_DEFAULTS_INITIALIZED_KEY, true)
+                    .putInt(FAQ_DEFAULTS_VERSION_KEY, FAQ_DEFAULTS_VERSION).commit()) {
+                throw new IllegalStateException("Could not save the default office FAQ answers on this TV.");
+            }
+        }
+        JSONObject result = new JSONObject();
+        result.put("message", prefs.getString(WELCOME_MESSAGE_KEY, DEFAULT_WELCOME_MESSAGE));
+        result.put("language", prefs.getString(WELCOME_LANGUAGE_KEY, DEFAULT_WELCOME_LANGUAGE));
+        result.put("cameraFacing", prefs.getString(CAMERA_FACING_KEY, "back"));
+        result.put("wallTitle", prefs.getString(WALL_TITLE_KEY, DEFAULT_WALL_TITLE));
+        result.put("wallSubtitle", prefs.getString(WALL_SUBTITLE_KEY, DEFAULT_WALL_SUBTITLE));
+        result.put("wallTextColor", prefs.getString(WALL_TEXT_COLOR_KEY, DEFAULT_WALL_TEXT_COLOR));
+        result.put("wallHeaderBackgroundColor", prefs.getString(WALL_HEADER_BACKGROUND_COLOR_KEY, "#142238"));
+        result.put("wallHeaderTextColor", prefs.getString(WALL_HEADER_TEXT_COLOR_KEY, "#FFFFFF"));
+        result.put("wallHeaderFontSize", prefs.getInt(WALL_HEADER_FONT_SIZE_KEY, 28));
+        result.put("welcomeMessageFontSize", prefs.getInt(WELCOME_MESSAGE_FONT_SIZE_KEY, 52));
+        result.put("avatarScreenBackgroundColor", prefs.getString(AVATAR_SCREEN_BACKGROUND_COLOR_KEY, "#0B1020"));
+        result.put("avatarMode", prefs.getString(AVATAR_MODE_KEY, "welcome"));
+        result.put("faqJson", faqJson == null ? "[]" : faqJson);
+        String logoUri = prefs.getString(WALL_LOGO_URI_KEY, null);
+        result.put("wallLogoUri", logoUri == null ? JSONObject.NULL : logoUri);
+        return result;
+    }
+
+    private static String mergeDefaultVisitorFaqJson(String existingJson) throws Exception {
+        JSONArray merged = new JSONArray();
+        List<String> questions = new ArrayList<>();
+        if (existingJson != null && !existingJson.trim().isEmpty() && !isLegacySampleFaqJson(existingJson)) {
+            try {
+                JSONArray existing = new JSONArray(existingJson);
+                for (int index = 0; index < existing.length() && merged.length() < 30; index++) {
+                    JSONObject item = existing.optJSONObject(index);
+                    if (item == null) continue;
+                    String question = item.optString("question", "").trim();
+                    String answer = item.optString("answer", "").trim();
+                    if (question.isEmpty() || answer.isEmpty() || question.length() > 140 || answer.length() > 320) continue;
+                    JSONObject clean = new JSONObject(); clean.put("question", question); clean.put("answer", answer); merged.put(clean);
+                    questions.add(question.toLowerCase(Locale.ROOT));
+                }
+            } catch (Exception ignored) { merged = new JSONArray(); questions.clear(); }
+        }
+        for (String[] pair : DEFAULT_VISITOR_FAQS) {
+            if (merged.length() >= 30) break;
+            if (questions.contains(pair[0].toLowerCase(Locale.ROOT))) continue;
+            JSONObject item = new JSONObject(); item.put("question", pair[0]); item.put("answer", pair[1]); merged.put(item);
+            questions.add(pair[0].toLowerCase(Locale.ROOT));
+        }
+        return merged.toString();
+    }
+
+    private static boolean isLegacySampleFaqJson(String raw) {
+        try {
+            JSONArray faqs = new JSONArray(raw);
+            if (faqs.length() != 2) return false;
+            JSONObject first = faqs.optJSONObject(0), second = faqs.optJSONObject(1);
+            return first != null && second != null
+                    && "Hello?".equals(first.optString("question"))
+                    && "Tell me sir, how can I help you?".equals(first.optString("answer"))
+                    && "How do I connect?".equals(second.optString("question"))
+                    && "Open Settings, choose Wi-Fi, and select your network.".equals(second.optString("answer"));
+        } catch (Exception ignored) { return false; }
+    }
+
     @com.facebook.react.bridge.ReactMethod
     public void saveWelcomeConfig(String message, String language, String cameraFacing, String wallTitle, String wallSubtitle,
-                                  String wallTextColor, String cornerFrameStyle, String cornerFrameColor, String logoBase64, Promise promise) {
+                                  String wallTextColor, String logoBase64,
+                                  String avatarMode, String faqJson, String wallHeaderBackgroundColor,
+                                  String wallHeaderTextColor, int wallHeaderFontSize,
+                                  String avatarScreenBackgroundColor, int welcomeMessageFontSize, Promise promise) {
         String cleanMessage = message == null ? "" : message.trim();
         String cleanLanguage = language == null ? "" : language.trim();
         if (cleanMessage.isEmpty() || cleanMessage.length() > 180) {
@@ -283,19 +406,42 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
         if (!"front".equals(cleanFacing) && !"back".equals(cleanFacing)) {
             promise.reject("WELCOME_CAMERA_INVALID", "Choose the front or back camera."); return;
         }
+        String cleanAvatarMode = avatarMode == null ? "welcome" : avatarMode.trim().toLowerCase(Locale.ROOT);
+        if (!"welcome".equals(cleanAvatarMode) && !"qna".equals(cleanAvatarMode)) {
+            promise.reject("AVATAR_MODE_INVALID", "Choose Avatar Welcome or Avatar Q&A."); return;
+        }
+        String cleanFaqJson;
+        try {
+            JSONArray faqArray = new JSONArray(faqJson == null || faqJson.trim().isEmpty() ? "[]" : faqJson);
+            if (faqArray.length() > 30) throw new IllegalArgumentException("Save no more than 30 Q&A answers.");
+            JSONArray sanitizedFaqs = new JSONArray();
+            for (int i = 0; i < faqArray.length(); i++) {
+                JSONObject item = faqArray.optJSONObject(i);
+                String question = item == null ? "" : item.optString("question", "").trim();
+                String answer = item == null ? "" : item.optString("answer", "").trim();
+                if (question.isEmpty() || question.length() > 140 || answer.isEmpty() || answer.length() > 320) {
+                    throw new IllegalArgumentException("Each FAQ needs a question (up to 140 characters) and answer (up to 320 characters).");
+                }
+                JSONObject cleanItem = new JSONObject(); cleanItem.put("question", question); cleanItem.put("answer", answer); sanitizedFaqs.put(cleanItem);
+            }
+            cleanFaqJson = sanitizedFaqs.toString();
+        } catch (Exception e) {
+            promise.reject("VISITOR_FAQ_INVALID", e.getMessage() == null ? "Check the FAQ entries and try again." : e.getMessage()); return;
+        }
         String cleanTitle = wallTitle == null ? "" : wallTitle.trim();
         String cleanSubtitle = wallSubtitle == null ? "" : wallSubtitle.trim();
         String cleanTextColor = normalizeColor(wallTextColor);
-        String cleanFrameColor = normalizeColor(cornerFrameColor);
-        String cleanFrameStyle = cornerFrameStyle == null ? "" : cornerFrameStyle.trim().toLowerCase(Locale.ROOT);
+        String cleanHeaderBackgroundColor = normalizeColor(wallHeaderBackgroundColor);
+        String cleanHeaderTextColor = normalizeColor(wallHeaderTextColor);
+        String cleanAvatarScreenBackgroundColor = normalizeColor(avatarScreenBackgroundColor);
         if (cleanTitle.isEmpty() || cleanTitle.length() > 48 || cleanSubtitle.isEmpty() || cleanSubtitle.length() > 72) {
             promise.reject("WELCOME_WALL_TEXT_INVALID", "Welcome wall title must be 1–48 characters and subtitle 1–72 characters."); return;
         }
-        if (cleanTextColor == null || cleanFrameColor == null) {
-            promise.reject("WELCOME_WALL_COLOR_INVALID", "Choose valid text and corner frame colors."); return;
+        if (cleanTextColor == null || cleanHeaderBackgroundColor == null || cleanHeaderTextColor == null || cleanAvatarScreenBackgroundColor == null) {
+            promise.reject("WELCOME_WALL_COLOR_INVALID", "Choose valid welcome text, navbar, and avatar screen background colors."); return;
         }
-        if (!"neon".equals(cleanFrameStyle) && !"double".equals(cleanFrameStyle) && !"dashed".equals(cleanFrameStyle) && !"full".equals(cleanFrameStyle)) {
-            promise.reject("WELCOME_WALL_FRAME_INVALID", "Choose a supported welcome wall frame style."); return;
+        if (wallHeaderFontSize < 18 || wallHeaderFontSize > 100 || welcomeMessageFontSize < 18 || welcomeMessageFontSize > 100) {
+            promise.reject("WELCOME_WALL_FONT_SIZE_INVALID", "Choose welcome and navbar font sizes from 18 to 100 pixels."); return;
         }
         try {
             android.content.SharedPreferences prefs = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE);
@@ -307,13 +453,27 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
                     .putString(WALL_TITLE_KEY, cleanTitle)
                     .putString(WALL_SUBTITLE_KEY, cleanSubtitle)
                     .putString(WALL_TEXT_COLOR_KEY, cleanTextColor)
-                    .putString(CORNER_FRAME_STYLE_KEY, cleanFrameStyle)
-                    .putString(CORNER_FRAME_COLOR_KEY, cleanFrameColor)
+                    .putString(WALL_HEADER_BACKGROUND_COLOR_KEY, cleanHeaderBackgroundColor)
+                    .putString(WALL_HEADER_TEXT_COLOR_KEY, cleanHeaderTextColor)
+                    .putInt(WALL_HEADER_FONT_SIZE_KEY, wallHeaderFontSize)
+                    .putInt(WELCOME_MESSAGE_FONT_SIZE_KEY, welcomeMessageFontSize)
+                    .putString(AVATAR_SCREEN_BACKGROUND_COLOR_KEY, cleanAvatarScreenBackgroundColor)
                     .putString(WALL_LOGO_URI_KEY, logoUri)
+                    .putString(AVATAR_MODE_KEY, cleanAvatarMode)
+                    .putString(FAQ_JSON_KEY, cleanFaqJson)
+                    .putBoolean(FAQ_DEFAULTS_INITIALIZED_KEY, true)
+                    .putInt(FAQ_DEFAULTS_VERSION_KEY, FAQ_DEFAULTS_VERSION)
+                    .remove("corner_frame_style")
+                    .remove("corner_frame_color")
+                    .remove("wall_frame_style")
+                    .remove("wall_frame_color")
                     .apply();
             WritableMap event = Arguments.createMap(); event.putString("message", cleanMessage); event.putString("language", cleanLanguage); event.putString("cameraFacing", cleanFacing);
             event.putString("wallTitle", cleanTitle); event.putString("wallSubtitle", cleanSubtitle);
-            event.putString("wallTextColor", cleanTextColor); event.putString("cornerFrameStyle", cleanFrameStyle); event.putString("cornerFrameColor", cleanFrameColor);
+            event.putString("wallTextColor", cleanTextColor);
+            event.putString("wallHeaderBackgroundColor", cleanHeaderBackgroundColor); event.putString("wallHeaderTextColor", cleanHeaderTextColor); event.putInt("wallHeaderFontSize", wallHeaderFontSize); event.putInt("welcomeMessageFontSize", welcomeMessageFontSize);
+            event.putString("avatarScreenBackgroundColor", cleanAvatarScreenBackgroundColor);
+            event.putString("avatarMode", cleanAvatarMode); event.putString("faqJson", cleanFaqJson);
             if (logoUri == null) event.putNull("wallLogoUri"); else event.putString("wallLogoUri", logoUri);
             emit("visitorWelcomeConfigChanged", event);
             promise.resolve(true);
@@ -364,9 +524,105 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
                 String utteranceId = "visitor-welcome-" + System.currentTimeMillis();
                 int result = engine.speak(cleanMessage, TextToSpeech.QUEUE_FLUSH, new Bundle(), utteranceId);
                 if (result == TextToSpeech.ERROR) promise.reject("TTS_SPEAK_FAILED", "The offline welcome message could not be queued.");
-                else promise.resolve(true);
+                else promise.resolve(utteranceId);
             } catch (Exception e) { promise.reject("TTS_WELCOME_FAILED", e); }
         }});
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void speakVisitorResponse(String message, String languageTag, String requestId, Promise promise) {
+        String cleanMessage = message == null ? "" : message.trim();
+        if (cleanMessage.isEmpty() || cleanMessage.length() > 500) {
+            promise.reject("VISITOR_RESPONSE_INVALID", "The answer must contain 1 to 500 characters."); return;
+        }
+        Locale requested = Locale.forLanguageTag(languageTag == null ? DEFAULT_WELCOME_LANGUAGE : languageTag);
+        if (!"hi".equals(requested.getLanguage()) && !"en".equals(requested.getLanguage())) {
+            promise.reject("VISITOR_LANGUAGE_INVALID", "Visitor assistant language is not supported."); return;
+        }
+        getTts(new TtsReady() { @Override public void ready(TextToSpeech engine, int status) {
+            if (status != TextToSpeech.SUCCESS || engine == null) { promise.reject("TTS_INIT_FAILED", "Android text-to-speech engine could not start."); return; }
+            try {
+                Voice selected = chooseOfflineVoice(engine, requested);
+                if (selected == null) { promise.reject("OFFLINE_VOICE_MISSING", "No offline voice for this language is installed on this device."); return; }
+                if (engine.setVoice(selected) == TextToSpeech.ERROR) { promise.reject("OFFLINE_VOICE_UNAVAILABLE", "Android could not activate the selected offline voice."); return; }
+                engine.setSpeechRate(0.96f); engine.setPitch(1.02f);
+                String utteranceId = requestId != null && requestId.matches("visitor-answer-[A-Za-z0-9_-]{1,80}")
+                        ? requestId : "visitor-answer-" + System.currentTimeMillis();
+                if (engine.speak(cleanMessage, TextToSpeech.QUEUE_FLUSH, new Bundle(), utteranceId) == TextToSpeech.ERROR) promise.reject("TTS_SPEAK_FAILED", "The visitor answer could not be queued.");
+                else promise.resolve(utteranceId);
+            } catch (Exception e) { promise.reject("TTS_RESPONSE_FAILED", e); }
+        }});
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void startVisitorSpeechRecognition(String languageTag, Promise promise) {
+        if (ContextCompat.checkSelfPermission(getReactApplicationContext(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            promise.reject("MIC_PERMISSION_REQUIRED", "Grant microphone permission before asking a question."); return;
+        }
+        mainHandler.post(() -> {
+            Context context = getReactApplicationContext();
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                promise.reject("SPEECH_RECOGNITION_UNAVAILABLE", "This TV does not have a speech recognition service installed."); return;
+            }
+            try {
+                stopRecognitionOnMainThread();
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context);
+                if (speechRecognizer == null) { promise.reject("SPEECH_RECOGNIZER_CREATE_FAILED", "Android could not start speech recognition."); return; }
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) { emitRecognition("listening", "Listening for your question.", null); }
+                    @Override public void onBeginningOfSpeech() { emitRecognition("speech_started", "I heard speech.", null); }
+                    @Override public void onRmsChanged(float rmsdB) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() { emitRecognition("processing", "Checking your question.", null); }
+                    @Override public void onError(int error) { emitRecognition("error", recognitionError(error), null); stopRecognitionOnMainThread(); }
+                    @Override public void onResults(Bundle results) {
+                        ArrayList<String> matches = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        String transcript = matches == null || matches.isEmpty() ? "" : matches.get(0);
+                        emitRecognition(transcript.isEmpty() ? "error" : "result", transcript.isEmpty() ? "I could not understand that question. Please try again." : "Question recognized.", transcript.isEmpty() ? null : transcript);
+                        stopRecognitionOnMainThread();
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) { }
+                    @Override public void onEvent(int eventType, Bundle params) { }
+                });
+                String language = languageTag == null ? DEFAULT_WELCOME_LANGUAGE : languageTag;
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                speechRecognizer.startListening(intent);
+                promise.resolve(true);
+            } catch (Exception e) { stopRecognitionOnMainThread(); promise.reject("SPEECH_RECOGNITION_START_FAILED", e); }
+        });
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void stopVisitorSpeechRecognition(Promise promise) {
+        mainHandler.post(() -> { stopRecognitionOnMainThread(); promise.resolve(true); });
+    }
+
+    private void emitRecognition(String state, String message, String transcript) {
+        WritableMap event = Arguments.createMap(); event.putString("state", state); event.putString("message", message);
+        if (transcript == null) event.putNull("transcript"); else event.putString("transcript", transcript);
+        emit("visitorSpeechRecognition", event);
+    }
+
+    private String recognitionError(int code) {
+        switch (code) {
+            case SpeechRecognizer.ERROR_AUDIO: return "Microphone audio could not be read.";
+            case SpeechRecognizer.ERROR_CLIENT: return "Speech recognition was stopped. Please try again.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Allow microphone permission in Android settings.";
+            case SpeechRecognizer.ERROR_NETWORK: case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "Speech recognition service could not connect. Check the TV network.";
+            case SpeechRecognizer.ERROR_NO_MATCH: case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "I could not hear a question. Please speak and try again.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "Speech recognition is busy. Try again in a moment.";
+            default: return "Speech recognition failed (" + code + "). Please try again.";
+        }
+    }
+
+    private void stopRecognitionOnMainThread() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post(this::stopRecognitionOnMainThread); return; }
+        SpeechRecognizer current = speechRecognizer; speechRecognizer = null;
+        if (current != null) { try { current.cancel(); } catch (Exception ignored) { } try { current.destroy(); } catch (Exception ignored) { } }
     }
 
     private Voice chooseOfflineVoice(TextToSpeech engine, Locale requested) {

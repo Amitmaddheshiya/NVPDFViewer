@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+    body { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #avatar-canvas { display: none; width: 100%; height: 100%; outline: none; touch-action: none; }
+    #avatar-fallback-wrap { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: 50% 50%; touch-action: none; }
+    #avatar-fallback { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 10px 12px rgba(0,0,0,.22)); transform-origin: 50% 84%; animation: fallback-idle 4.2s ease-in-out infinite; }
+    body.three-ready #avatar-canvas { display: block; }
+    body.three-ready #avatar-fallback-wrap { display: none; }
+    #upper { transform-box: view-box; transform-origin: 180px 390px; }
+    .eye { transform-box: fill-box; transform-origin: center; animation: blink 5.4s linear infinite; }
+    #mouth { transform-box: fill-box; transform-origin: center; }
+    body.speaking #mouth { animation: mouth 190ms ease-in-out infinite alternate; }
+    body.bowing #upper { animation: bow 1.2s cubic-bezier(.2,.7,.2,1) 1; }
+    .shadow { transform-origin: center; animation: shadow 4.2s ease-in-out infinite; }
+    @keyframes fallback-idle { 0%,100% { transform: translateY(0) rotate(-.25deg); } 50% { transform: translateY(-4px) rotate(.25deg); } }
+    @keyframes shadow { 0%,100% { transform: scaleX(1); opacity:.28; } 50% { transform: scaleX(.92); opacity:.2; } }
+    @keyframes bow { 0%,100% { transform: perspective(700px) rotateX(0) translateY(0); } 42%,70% { transform: perspective(700px) rotateX(18deg) translateY(10px); } }
+    @keyframes mouth { from { transform: scaleY(.35); } to { transform: scaleY(1.2); } }
+    @keyframes blink { 0%,3%,100% { transform: scaleY(1); } 1.5% { transform: scaleY(.12); } }
+  </style>
+</head>
+<body>
+  <canvas id="avatar-canvas" aria-label="3D visitor greeter"></canvas>
+  <div id="avatar-fallback-wrap" aria-label="Animated visitor greeter">
+    <svg id="avatar-fallback" viewBox="0 0 360 650" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5c29f"/><stop offset=".62" stop-color="#d99470"/><stop offset="1" stop-color="#b86d58"/></linearGradient>
+        <linearGradient id="kurta" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#25828a"/><stop offset=".52" stop-color="#12646d"/><stop offset="1" stop-color="#0c4e5a"/></linearGradient>
+        <linearGradient id="dupatta" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d47b91"/><stop offset="1" stop-color="#963a62"/></linearGradient>
+        <linearGradient id="pants" x1="0" x2="1"><stop stop-color="#f4eee5"/><stop offset="1" stop-color="#cfc9c3"/></linearGradient>
+        <linearGradient id="hair" x1="0" x2="1"><stop stop-color="#44303b"/><stop offset="1" stop-color="#211a25"/></linearGradient>
+        <linearGradient id="gold" x1="0" x2="1"><stop stop-color="#f5dc91"/><stop offset="1" stop-color="#b9873e"/></linearGradient>
+        <radialGradient id="cheek"><stop stop-color="#e98785" stop-opacity=".48"/><stop offset="1" stop-color="#e98785" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse class="shadow" cx="180" cy="619" rx="79" ry="13" fill="#07101b"/>
+      <path d="M143 401 L217 401 L230 555 Q229 570 215 571 L192 569 L180 451 L168 569 L145 571 Q131 569 130 555Z" fill="url(#pants)" stroke="#b9b1a7" stroke-width="2"/>
+      <path d="M143 553 L169 555 L165 594 L112 604 Q105 601 112 592 L134 572Z M191 555 L217 553 L226 572 L248 592 Q255 601 248 604 L195 594Z" fill="#263748"/>
+      <path d="M112 601 Q137 595 164 601 L169 610 Q166 618 156 618 L108 616 Q103 613 108 607Z M196 601 Q223 595 248 601 L252 607 Q257 613 251 616 L204 618 Q194 618 191 610Z" fill="#162533"/>
+      <g id="upper">
+        <path d="M157 169 L203 169 L209 207 L151 207Z" fill="url(#skin)"/>
+        <path d="M128 207 Q148 190 163 198 L180 221 L197 198 Q215 190 233 207 L252 305 L232 410 Q181 429 128 410 L108 305Z" fill="url(#kurta)" stroke="#92c4bd" stroke-opacity=".45" stroke-width="2"/>
+        <path d="M161 198 L180 221 L199 198 L213 211 L194 241 L180 228 L166 241 L147 211Z" fill="#e7ded0"/>
+        <path d="M179 228 L181 228 L185 382 L180 393 L175 382Z" fill="url(#gold)"/>
+        <circle cx="180" cy="259" r="3" fill="#f6d889"/><circle cx="180" cy="288" r="3" fill="#f6d889"/><circle cx="180" cy="317" r="3" fill="#f6d889"/>
+        <path d="M132 403 Q180 417 228 403 L224 421 Q180 435 136 421Z" fill="#0d515a"/>
+        <path d="M132 413 Q180 426 228 413" fill="none" stroke="url(#gold)" stroke-width="4"/>
+        <path d="M128 221 Q106 243 102 278 L87 348" fill="none" stroke="#25828a" stroke-width="30" stroke-linecap="round"/>
+        <path d="M232 221 Q254 243 258 278 L273 348" fill="none" stroke="#176d77" stroke-width="30" stroke-linecap="round"/>
+        <path d="M87 345 L81 382 M273 345 L279 382" fill="none" stroke="url(#skin)" stroke-width="22" stroke-linecap="round"/>
+        <path d="M124 226 Q109 248 105 277 M236 226 Q251 248 255 277" fill="none" stroke="url(#gold)" stroke-opacity=".75" stroke-width="3"/>
+        <path d="M130 211 Q143 200 154 205 L180 229 L206 205 Q219 200 230 211 L219 232 L194 253 L180 239 L166 253 L141 232Z" fill="url(#dupatta)" stroke="url(#gold)" stroke-width="3"/>
+        <path d="M151 209 L180 232 L209 209" fill="none" stroke="#f0cf82" stroke-width="2"/>
+        <path d="M166 253 L180 240 L194 253 L199 386 L180 401 L161 386Z" fill="#e9d8dc" opacity=".26"/>
+        <path d="M163 154 Q180 164 197 154" fill="none" stroke="url(#gold)" stroke-width="4"/>
+        <circle cx="180" cy="169" r="5" fill="#e6bd68"/>
+        <path d="M129 101 Q132 58 180 58 Q228 58 231 101 L225 144 Q217 181 180 188 Q143 181 135 144Z" fill="url(#skin)" stroke="#aa725d" stroke-width="2"/>
+        <path d="M128 117 Q115 85 135 67 Q151 45 181 49 Q212 46 229 68 Q246 91 231 119 L223 96 Q210 88 201 75 Q178 93 143 91 L137 119Z" fill="url(#hair)"/>
+        <path d="M137 112 Q123 151 143 180 L147 197 Q127 177 126 147 L128 113Z M223 112 Q237 151 217 180 L213 197 Q233 177 234 147 L232 113Z" fill="url(#hair)"/>
+        <path d="M131 115 Q120 113 124 130 Q128 140 137 138 M229 115 Q240 113 236 130 Q232 140 223 138" fill="url(#skin)"/>
+        <ellipse cx="153" cy="135" rx="16" ry="9" fill="url(#cheek)"/><ellipse cx="207" cy="135" rx="16" ry="9" fill="url(#cheek)"/>
+        <g class="eye"><path d="M145 119 Q157 109 168 119 M192 119 Q203 109 215 119" fill="none" stroke="#392c32" stroke-width="4" stroke-linecap="round"/><ellipse cx="157" cy="120" rx="5" ry="6" fill="#fffaf3"/><ellipse cx="203" cy="120" rx="5" ry="6" fill="#fffaf3"/><circle cx="158" cy="120" r="3.5" fill="#26222b"/><circle cx="202" cy="120" r="3.5" fill="#26222b"/><circle cx="159" cy="118" r="1.2" fill="#fff"/><circle cx="203" cy="118" r="1.2" fill="#fff"/></g>
+        <path d="M180 119 Q175 135 180 140 Q184 143 188 139" fill="none" stroke="#a96e59" stroke-width="3" stroke-linecap="round"/>
+        <path d="M164 153 Q180 162 196 153" fill="none" stroke="#853f50" stroke-width="3" stroke-linecap="round"/>
+        <ellipse id="mouth" cx="180" cy="156" rx="7" ry="3" fill="#763244"/>
+        <circle cx="131" cy="149" r="5" fill="url(#gold)"/><circle cx="229" cy="149" r="5" fill="url(#gold)"/>
+        <path d="M127 153 L131 164 L135 153 M225 153 L229 164 L233 153" fill="none" stroke="url(#gold)" stroke-width="3"/>
+      </g>
+    </svg>
+  </div>
+  <script>
+    (function () {
+      const body = document.body;
+      const fallbackWrap = document.getElementById('avatar-fallback-wrap');
+      let rotation = 0;
+      let zoom = 1;
+      let previousDistance = 0;
+      const pointers = new Map();
+      const updateTransform = () => { fallbackWrap.style.transform = `perspective(900px) rotateY(${rotation}deg) scale(${zoom})`; };
+      window.nextViewSetAvatarMode = (mode) => {
+        body.classList.toggle('qna', mode === 'qna');
+        body.classList.toggle('welcome', mode !== 'qna');
+      };
+      window.nextViewSetAvatarSpeaking = (speaking) => body.classList.toggle('speaking', !!speaking);
+      window.nextViewPlayAvatarGesture = () => {
+        body.classList.remove('bowing');
+        void body.offsetWidth;
+        body.classList.add('bowing');
+        window.setTimeout(() => body.classList.remove('bowing'), 1250);
+      };
+      window.nextViewShowAvatarFallback = () => {
+        body.classList.remove('three-ready');
+        body.classList.add('fallback-mode');
+      };
+      fallbackWrap.addEventListener('pointerdown', (event) => {
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (pointers.size === 2) {
+          const pair = Array.from(pointers.values());
+          previousDistance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+        }
+        fallbackWrap.setPointerCapture(event.pointerId);
+      });
+      fallbackWrap.addEventListener('pointermove', (event) => {
+        if (!pointers.has(event.pointerId)) return;
+        const old = pointers.get(event.pointerId);
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (pointers.size === 1) rotation += (event.clientX - old.x) * 0.8;
+        else if (pointers.size === 2) {
+          const pair = Array.from(pointers.values());
+          const distance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+          if (previousDistance > 0) zoom = Math.max(0.78, Math.min(1.45, zoom * distance / previousDistance));
+          previousDistance = distance;
+        }
+        updateTransform();
+      });
+      const releasePointer = (event) => { pointers.delete(event.pointerId); previousDistance = 0; };
+      fallbackWrap.addEventListener('pointerup', releasePointer);
+      fallbackWrap.addEventListener('pointercancel', releasePointer);
+      fallbackWrap.addEventListener('wheel', (event) => {
+        event.preventDefault();
+        zoom = Math.max(0.78, Math.min(1.45, zoom * Math.exp(-event.deltaY * 0.001)));
+        updateTransform();
+      }, { passive: false });
+    }());
+  </script>
+  <script src="visitor_avatar_runtime.js"></script>
+</body>
+</html>

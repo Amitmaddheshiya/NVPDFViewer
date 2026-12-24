@@ -29,6 +29,9 @@ import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 
 class CmsHttpServer extends NanoHTTPD {
+    private static final long STALE_UPLOAD_WORKSPACE_AGE_MS = 24L * 60 * 60 * 1000;
+    private static final long ADS_UPLOAD_CHUNK_BYTES = 5L * 1024 * 1024;
+    private static final long MAX_ADS_UPLOAD_BYTES = 4L * 1024 * 1024 * 1024;
     private static final Object SCREEN_SHARE_LOCK = new Object();
     private static final long SCREEN_SHARE_IDLE_TIMEOUT_MS = 15_000L;
     private static volatile String activeScreenShareId;
@@ -212,6 +215,7 @@ class CmsHttpServer extends NanoHTTPD {
             }
             if ("/api/ads-upload".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAds(session));
             if ("/api/ads-upload-chunk".equals(uri) && Method.POST.equals(session.getMethod())) return cors(uploadAdsChunk(session));
+            if ("/api/visitor-faqs".equals(uri) && Method.GET.equals(session.getMethod())) return cors(visitorFaqs(session));
             if ("/api/storage/list".equals(uri) && Method.GET.equals(session.getMethod())) return cors(storageList(session));
             if ("/api/storage/folder".equals(uri) && Method.POST.equals(session.getMethod())) return cors(storageFolder(session));
             if ("/api/storage/file".equals(uri) && Method.POST.equals(session.getMethod())) return cors(storageFile(session));
@@ -305,7 +309,7 @@ class CmsHttpServer extends NanoHTTPD {
 
     private Response uploadLibraryMediaChunk(IHTTPSession session) throws Exception {
         final long chunkBytes = 2L * 1024 * 1024;
-        pruneStaleMediaUploadWorkspaces();
+        pruneStaleUploadWorkspaces();
         Map<String, String> files = new HashMap<>();
         try { session.parseBody(files); }
         catch (Exception error) { return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to parse upload chunk: " + escape(error.getMessage()) + "\"}"); }
@@ -383,15 +387,16 @@ class CmsHttpServer extends NanoHTTPD {
     }
 
     /** Remove abandoned temporary uploads without touching active/recent transfers. */
-    private void pruneStaleMediaUploadWorkspaces() {
+    void pruneStaleUploadWorkspaces() {
         File cache = context.getCacheDir();
-        File[] workspaces = cache.listFiles((directory, name) -> name.startsWith("library-media-"));
+        File[] workspaces = cache.listFiles((directory, name) -> name.startsWith("library-media-")
+                || name.startsWith("upload-chunks-"));
         if (workspaces == null) return;
-        long cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        long cutoff = System.currentTimeMillis() - STALE_UPLOAD_WORKSPACE_AGE_MS;
         for (File workspace : workspaces) {
             if (workspace.isDirectory() && workspace.lastModified() > 0 && workspace.lastModified() < cutoff) {
                 try { deleteRecursively(workspace); }
-                catch (IOException error) { android.util.Log.w("CmsHttpServer", "Could not remove stale media upload workspace", error); }
+                catch (IOException error) { android.util.Log.w("CmsHttpServer", "Could not remove stale upload workspace", error); }
             }
         }
     }
@@ -446,6 +451,7 @@ class CmsHttpServer extends NanoHTTPD {
     }
 
     private Response uploadAdsChunk(IHTTPSession session) throws Exception {
+        pruneStaleUploadWorkspaces();
         Map<String, String> files = new HashMap<>();
         try {
             session.parseBody(files);
@@ -464,63 +470,98 @@ class CmsHttpServer extends NanoHTTPD {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Missing chunk upload parameters\"}");
         }
 
-        int chunkIndex = Integer.parseInt(chunkIndexStr);
-        int totalChunks = Integer.parseInt(totalChunksStr);
-        long fileSize = Long.parseLong(fileSizeStr);
+        int chunkIndex;
+        int totalChunks;
+        long fileSize;
+        try {
+            chunkIndex = Integer.parseInt(chunkIndexStr);
+            totalChunks = Integer.parseInt(totalChunksStr);
+            fileSize = Long.parseLong(fileSizeStr);
+        } catch (NumberFormatException error) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid Ads upload details\"}");
+        }
+        if (!uploadId.matches("[A-Za-z0-9_-]{16,80}") || !isSupportedAdName(requestedName)
+                || fileSize <= 0 || fileSize > MAX_ADS_UPLOAD_BYTES
+                || totalChunks < 1 || totalChunks > 1024 || chunkIndex < 0 || chunkIndex >= totalChunks
+                || totalChunks != Math.max(1, (fileSize + ADS_UPLOAD_CHUNK_BYTES - 1) / ADS_UPLOAD_CHUNK_BYTES)) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid Ads upload chunk\"}");
+        }
 
-        File chunksDir = new File(context.getCacheDir(), "upload-chunks-" + uploadId);
-        if (!chunksDir.exists()) chunksDir.mkdirs();
+        File temporaryChunk = new File(temporaryPath);
+        long expectedChunkBytes = chunkIndex == totalChunks - 1
+                ? fileSize - ADS_UPLOAD_CHUNK_BYTES * (totalChunks - 1L) : ADS_UPLOAD_CHUNK_BYTES;
+        if (!temporaryChunk.isFile() || temporaryChunk.length() != expectedChunkBytes) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Ads upload chunk has an invalid size\"}");
+        }
+
+        File cacheRoot = context.getCacheDir().getCanonicalFile();
+        File chunksDir = new File(cacheRoot, "upload-chunks-" + uploadId).getCanonicalFile();
+        if (!cacheRoot.equals(chunksDir.getParentFile())) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"Invalid Ads upload workspace\"}");
+        }
+        if (!chunksDir.exists() && !chunksDir.mkdirs()) {
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Could not create Ads upload workspace\"}");
+        }
+        long alreadyReceivedBytes = 0;
+        File[] previousChunks = chunksDir.listFiles((directory, name) -> name.endsWith(".chunk"));
+        if (previousChunks != null) for (File chunk : previousChunks) alreadyReceivedBytes += chunk.length();
+        long availableBytes = new StatFs(cacheRoot.getAbsolutePath()).getAvailableBytes();
+        if (availableBytes + alreadyReceivedBytes + temporaryChunk.length() < fileSize + 16L * 1024 * 1024) {
+            return json(Response.Status.BAD_REQUEST, "{\"error\":\"The TV needs more free app storage to temporarily receive this Ad. Free storage and try again.\"}");
+        }
 
         File chunkFile = new File(chunksDir, chunkIndex + ".chunk");
         try {
-            Files.copy(new File(temporaryPath).toPath(), chunkFile.toPath());
-            Files.deleteIfExists(new File(temporaryPath).toPath());
-        } catch (Exception e) {
-            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to save chunk: " + escape(e.getMessage()) + "\"}");
+            Files.copy(temporaryChunk.toPath(), chunkFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception error) {
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to save chunk: " + escape(error.getMessage()) + "\"}");
+        } finally {
+            Files.deleteIfExists(temporaryChunk.toPath());
         }
 
-        // Check if all chunks are received
-        File[] chunkFiles = chunksDir.listFiles();
-        if (chunkFiles != null && chunkFiles.length == totalChunks) {
-            // Assemble file
+        File[] chunkFiles = chunksDir.listFiles((directory, name) -> name.endsWith(".chunk"));
+        if (chunkFiles == null || chunkFiles.length != totalChunks) {
+            return json(Response.Status.OK, "{\"ok\":true,\"chunkReceived\":" + chunkIndex + ",\"totalChunks\":" + totalChunks + "}");
+        }
+
+        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._ -]", "_");
+        File destination = null;
+        try {
+            for (int index = 0; index < totalChunks; index++) {
+                File chunk = new File(chunksDir, index + ".chunk");
+                long expected = index == totalChunks - 1
+                        ? fileSize - ADS_UPLOAD_CHUNK_BYTES * (totalChunks - 1L) : ADS_UPLOAD_CHUNK_BYTES;
+                if (!chunk.isFile() || chunk.length() != expected) throw new IOException("Ads upload chunk " + index + " is missing or invalid");
+            }
             File directory = publicAdsDirectory();
-            if (!directory.exists() && !directory.mkdirs()) {
-                return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Could not create TV Ads storage\"}");
-            }
-            String safeName = requestedName.replaceAll("[^a-zA-Z0-9._ -]", "_");
-            File destination = new File(directory, "cms-" + UUID.randomUUID() + "-" + safeName);
-
-            try {
-                java.io.FileOutputStream outputStream = new java.io.FileOutputStream(destination);
-                for (int i = 0; i < totalChunks; i++) {
-                    File chunk = new File(chunksDir, i + ".chunk");
-                    if (!chunk.exists()) throw new IOException("Chunk " + i + " missing");
-                    java.io.FileInputStream inputStream = new java.io.FileInputStream(chunk);
-                    byte[] buffer = new byte[8192];
-                    int bytesRead;
-                    while ((bytesRead = inputStream.read(buffer)) != -1) {
-                        outputStream.write(buffer, 0, bytesRead);
+            if (!directory.exists() && !directory.mkdirs()) throw new IOException("Could not create TV Ads storage");
+            destination = new File(directory, "cms-" + UUID.randomUUID() + "-" + safeName);
+            try (java.io.FileOutputStream output = new java.io.FileOutputStream(destination)) {
+                byte[] buffer = new byte[64 * 1024];
+                for (int index = 0; index < totalChunks; index++) {
+                    try (java.io.FileInputStream input = new java.io.FileInputStream(new File(chunksDir, index + ".chunk"))) {
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                     }
-                    inputStream.close();
-                    chunk.delete();
                 }
-                outputStream.close();
-                chunksDir.delete();
-            } catch (Exception e) {
-                return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to assemble file: " + escape(e.getMessage()) + "\"}");
             }
-
-            JSONObject payload = new JSONObject();
-            payload.put("uri", Uri.fromFile(destination).toString());
-            payload.put("name", safeName);
-            JSONObject event = new JSONObject();
-            event.put("id", UUID.randomUUID().toString());
-            event.put("type", "uploadAds");
-            event.put("payload", payload);
-            return dispatch(event, 15, "{\"name\":\"" + escape(safeName) + "\"}");
+            if (destination.length() != fileSize) throw new IOException("Assembled Ads file size does not match the upload");
+        } catch (Exception error) {
+            if (destination != null) Files.deleteIfExists(destination.toPath());
+            return json(Response.Status.INTERNAL_ERROR, "{\"error\":\"Failed to assemble file: " + escape(error.getMessage()) + "\"}");
+        } finally {
+            try { deleteRecursively(chunksDir); }
+            catch (IOException error) { android.util.Log.w("CmsHttpServer", "Could not remove completed Ads upload workspace", error); }
         }
 
-        return json(Response.Status.OK, "{\"ok\":true,\"chunkReceived\":" + chunkIndex + ",\"totalChunks\":" + totalChunks + "}");
+        JSONObject payload = new JSONObject();
+        payload.put("uri", Uri.fromFile(destination).toString());
+        payload.put("name", safeName);
+        JSONObject event = new JSONObject();
+        event.put("id", UUID.randomUUID().toString());
+        event.put("type", "uploadAds");
+        event.put("payload", payload);
+        return dispatch(event, 15, "{\"name\":\"" + escape(safeName) + "\"}");
     }
 
     private File publicAdsDirectory() throws IOException {
@@ -596,6 +637,14 @@ class CmsHttpServer extends NanoHTTPD {
         result.put("path", storageRelativePath(directory));
         result.put("items", items);
         result.put("truncated", entries.length > limit);
+        return json(Response.Status.OK, result.toString());
+    }
+
+    private Response visitorFaqs(IHTTPSession session) throws Exception {
+        if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
+        JSONObject config = VisitorDiagnosticsModule.savedWelcomeConfigSnapshot(context);
+        JSONObject result = new JSONObject();
+        result.put("faqJson", config.optString("faqJson", "[]"));
         return json(Response.Status.OK, result.toString());
     }
 
@@ -727,7 +776,7 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject body = new JSONObject(files.getOrDefault("postData", "{}"));
         if (!authorized(session)) return json(Response.Status.UNAUTHORIZED, "{\"error\":\"Please login again\"}");
         String type = body.optString("type");
-        if (!type.matches("close|adsMode|faceDetectionStart|faceWelcomeConfig|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose|publishScreen|screenStop|screenClearAndAds|screenRotate|screenSectionPrevious|screenSectionNext|screenSectionDuration|screenSectionSeek")) {
+        if (!type.matches("close|adsMode|faceDetectionStart|avatarWelcomeStart|faceWelcomeConfig|adsScan|adsStart|adsStop|adsNext|adsPrevious|adsRotate|adsSeconds|clearAds|reloadApp|adsForward|adsBackward|screenShareStart|previewStart|previewStop|livePreviewStart|livePreviewStop|webPlay|webClose|publishScreen|screenStop|screenClearAndAds|screenRotate|screenSectionPrevious|screenSectionNext|screenSectionDuration|screenSectionSeek")) {
             return json(Response.Status.BAD_REQUEST, "{\"error\":\"Unsupported command\"}");
         }
         JSONObject payload = body.optJSONObject("payload") == null ? new JSONObject() : body.getJSONObject("payload");
@@ -767,10 +816,15 @@ class CmsHttpServer extends NanoHTTPD {
                 if (config == null || config.optInt("version", 0) != 1) throw new IllegalArgumentException("Invalid screen layout version.");
                 JSONArray sections = config.optJSONArray("sections");
                 if (sections == null || sections.length() < 1 || sections.length() > 4) throw new IllegalArgumentException("Screen layout needs one to four sections.");
+                int visitorSectionCount = 0;
                 for (int index = 0; index < sections.length(); index++) {
                     JSONObject section = sections.optJSONObject(index);
                     if (section == null) throw new IllegalArgumentException("Invalid screen section.");
                     String kind = section.optString("type", "");
+                    if ("faceScan".equals(kind) || "avatarWelcome".equals(kind)) {
+                        visitorSectionCount++;
+                        if (visitorSectionCount > 1) throw new IllegalArgumentException("Use only one Face Scan or Avatar Welcome section because the TV has one visitor camera session.");
+                    }
                     double x = section.optDouble("x", -1), y = section.optDouble("y", -1);
                     double width = section.optDouble("width", -1), height = section.optDouble("height", -1);
                     if (x < 0 || y < 0 || width < 1 || height < 1 || x + width > 100.001 || y + height > 100.001) throw new IllegalArgumentException("Every section must fit inside the screen.");
@@ -804,7 +858,7 @@ class CmsHttpServer extends NanoHTTPD {
                             }
                             item.put("url", url);
                         }
-                    } else if (!("empty".equals(kind) || "share".equals(kind))) throw new IllegalArgumentException("Unsupported screen section type.");
+                    } else if (!("empty".equals(kind) || "share".equals(kind) || "faceScan".equals(kind) || "avatarWelcome".equals(kind))) throw new IllegalArgumentException("Unsupported screen section type.");
                 }
                 payload.put("config", config);
             } catch (IllegalArgumentException error) {

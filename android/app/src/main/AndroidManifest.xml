@@ -6,12 +6,14 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Allows the owner to grant Android's background-activity-start exemption
+         so the boot receiver can reopen the TV viewer after power-on. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <!-- Start the TV viewer after a device reboot. The receiver makes a
-         best-effort launch of Tailscale first, then returns to this app. -->
+    <!-- Receive post-unlock boot notifications and restore the TV viewer. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -31,6 +33,9 @@
       <intent>
         <action android:name="android.intent.action.TTS_SERVICE" />
       </intent>
+      <intent>
+        <action android:name="android.speech.RecognitionService" />
+      </intent>
     </queries>
 
     <application
@@ -48,11 +53,10 @@
 
       <receiver
         android:name=".BootReceiver"
-        android:directBootAware="true"
+        android:directBootAware="false"
         android:enabled="true"
         android:exported="true">
         <intent-filter>
-          <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
           <action android:name="android.intent.action.BOOT_COMPLETED" />
           <action android:name="android.intent.action.QUICKBOOT_POWERON" />
           <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />

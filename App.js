@@ -31,6 +31,7 @@ const AdsVideoView = requireNativeComponent('AdsVideoView');
 const ScreenShareReceiver = requireNativeComponent('ScreenShareReceiver');
 const CmsWebPlayback = requireNativeComponent('CmsWebPlayback');
 const VisitorCameraPreview = requireNativeComponent('VisitorCameraPreview');
+const VisitorAvatarView = requireNativeComponent('VisitorAvatarView');
 const fileNameFromUri = (uri) => decodeURIComponent(uri.split('/').pop() || 'PDF document');
 const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   left: `${(index * 37 + 11) % 100}%`,
@@ -57,10 +58,55 @@ const DEFAULT_WELCOME_WALL = {
   wallTitle: 'NEXTVIEW · WELCOME WALL',
   wallSubtitle: 'Capture this moment · #NextViewWelcome',
   wallTextColor: '#FFFFFF',
-  cornerFrameStyle: 'neon',
-  cornerFrameColor: '#73F7E1',
+  wallHeaderBackgroundColor: '#142238',
+  wallHeaderTextColor: '#FFFFFF',
+  wallHeaderFontSize: 28,
+  welcomeMessageFontSize: 52,
+  avatarScreenBackgroundColor: '#0B1020',
   wallLogoUri: null,
 };
+
+function readWelcomeWallConfig(value) {
+  const config = { ...DEFAULT_WELCOME_WALL };
+  Object.keys(config).forEach((key) => {
+    if (typeof value?.[key] === 'string') config[key] = value[key];
+    else if (key === 'wallLogoUri' && value?.wallLogoUri === null) config[key] = null;
+  });
+  const fontSize = Number(value?.wallHeaderFontSize);
+  if (Number.isInteger(fontSize) && fontSize >= 18 && fontSize <= 100) config.wallHeaderFontSize = fontSize;
+  const welcomeMessageFontSize = Number(value?.welcomeMessageFontSize);
+  if (Number.isInteger(welcomeMessageFontSize) && welcomeMessageFontSize >= 18 && welcomeMessageFontSize <= 100) config.welcomeMessageFontSize = welcomeMessageFontSize;
+  return config;
+}
+
+function parseVisitorFaqs(value) {
+  try {
+    const parsed = JSON.parse(typeof value === 'string' ? value : '[]');
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item?.question === 'string' && typeof item?.answer === 'string' && item.question.trim() && item.answer.trim()) : [];
+  } catch (_) { return []; }
+}
+
+function visitorQuestionTokens(value) {
+  const ignored = new Set(['a', 'an', 'and', 'are', 'do', 'for', 'how', 'i', 'is', 'it', 'me', 'my', 'of', 'please', 'the', 'to', 'what', 'when', 'where', 'which', 'who', 'why', 'you', 'your', 'hai', 'hain', 'ka', 'ki', 'ko', 'kya', 'mein', 'me', 'mujhe', 'se', 'the', 'hai', 'kaise', 'kab', 'kahan']);
+  return new Set(String(value || '').toLocaleLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/gi, ' ').split(/\s+/).filter((token) => token.length > 1 && !ignored.has(token)));
+}
+
+function findVisitorFaqAnswer(question, faqs) {
+  const queryTokens = visitorQuestionTokens(question);
+  if (!queryTokens.size) return null;
+  let best = null;
+  let bestScore = 0;
+  faqs.forEach((faq) => {
+    const faqTokens = visitorQuestionTokens(faq.question);
+    if (!faqTokens.size) return;
+    let overlap = 0;
+    queryTokens.forEach((token) => { if (faqTokens.has(token)) overlap += 1; });
+    const score = overlap / Math.sqrt(queryTokens.size * faqTokens.size);
+    if (score > bestScore) { bestScore = score; best = faq.answer; }
+  });
+  return bestScore >= 0.42 ? best : null;
+}
+
 const HOME_STARS = Array.from({ length: 68 }, (_, index) => ({
   left: `${(index * 43 + 13) % 100}%`,
   top: `${(index * 67 + 5) % 100}%`,
@@ -518,7 +564,7 @@ function VisitorDiagnosticsScreen({ onClose, width, height, autoStart = true }) 
           <View style={styles.diagCard}><Text style={styles.diagSectionTitle}>Device</Text><DiagnosticRow title="Android device" value={device ? `${device.manufacturer} ${device.model}` : 'Reading device…'} detail={device ? `${isTv ? 'Android TV' : 'Android mobile / tablet'} · Android API ${device.androidApi} · ${device.device}` : null} status={device ? 'ok' : 'running'} /><View style={styles.diagButtonRow}><TouchableOpacity focusable style={styles.diagButton} onPress={refreshDevice} disabled={!!busy}><Text style={styles.diagButtonText}>{busy === 'refresh' ? 'Checking…' : 'Refresh checks'}</Text></TouchableOpacity></View>{lastChecked ? <Text style={styles.diagFootnote}>Last checked {lastChecked.toLocaleTimeString()}</Text> : null}</View>
           <View style={styles.diagCard}>
             <Text style={styles.diagSectionTitle}>Permissions</Text>
-            <Text style={styles.diagHint}>Camera permission is used to detect a visitor in front of the display. Microphone permission is used to test audio input and, when voice questions are enabled, hear a question. Android shows its own permission prompts; you stay in control.</Text>
+            <Text style={styles.diagHint}>Camera permission is used for visitor detection. Microphone permission is used for optional spoken visitor questions. Android shows its own permission prompts; you stay in control.</Text>
             <PermissionSetupRow title="Camera" description="Needed to list and open the built-in or USB camera for compatibility checks and visitor detection." allowed={!!device?.cameraPermission} result={permissionResults.camera} onAllow={() => requestPermission('camera')} onSettings={openPermissionSettings} disabled={!!busy} />
             <PermissionSetupRow title="Microphone" description="Needed for a short live input test and future spoken visitor questions. The compatibility test does not save audio." allowed={!!device?.microphonePermission} result={permissionResults.microphone} onAllow={() => requestPermission('microphone')} onSettings={openPermissionSettings} disabled={!!busy} />
           </View>
@@ -555,29 +601,130 @@ function VisitorDiagnosticsScreen({ onClose, width, height, autoStart = true }) 
   );
 }
 
-function VisitorWelcomeScreen() {
+function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const [embeddedSize, setEmbeddedSize] = useState({ width: 0, height: 0 });
+  const [headerMeasuredHeight, setHeaderMeasuredHeight] = useState(0);
+  const width = embedded && embeddedSize.width > 0 ? embeddedSize.width : windowWidth;
+  const height = embedded && embeddedSize.height > 0 ? embeddedSize.height : windowHeight;
+  const uiScale = Math.min(1, width / 960, height / 540);
+  const avatarOnly = displayMode === 'avatar';
   const [message, setMessage] = useState('Welcome to NextView, sir.');
   const messageRef = useRef('Welcome to NextView, sir.');
   const languageRef = useRef('en-IN');
   const cameraFacingRef = useRef('back');
+  const faqListRef = useRef([]);
   const [wallConfig, setWallConfig] = useState(DEFAULT_WELCOME_WALL);
+  const [faqList, setFaqList] = useState([]);
+  const [faqLoading, setFaqLoading] = useState(false);
+  const [gestureCount, setGestureCount] = useState(0);
+  const [avatarSpeaking, setAvatarSpeaking] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [questionAnswer, setQuestionAnswer] = useState('');
+  const [questionPrompt, setQuestionPrompt] = useState('');
+  const [questionPanelOpen, setQuestionPanelOpen] = useState(false);
+  const [questionSessionActive, setQuestionSessionActive] = useState(false);
+  const questionPanelOpenRef = useRef(false);
+  const questionSessionActiveRef = useRef(false);
+  const questionStartInFlightRef = useRef(false);
+  const questionIdleTimerRef = useRef(null);
+  const questionRestartTimerRef = useRef(null);
+  const questionSpeechWatchdogRef = useRef(null);
+  const answerSpeechIdRef = useRef('');
+  const answerSpeechSourceRef = useRef('');
+  const answerSpeechCounterRef = useRef(0);
+  const lastQuestionButtonActivationRef = useRef(0);
   const [error, setError] = useState('');
-  const welcomeOpacity = useRef(new Animated.Value(0)).current;
   const welcomeScale = useRef(new Animated.Value(0.9)).current;
   const sparkleMotion = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
   const sparkleOpacity = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
+  faqListRef.current = faqList;
+  const stopQuestionSession = useCallback(async () => {
+    questionSessionActiveRef.current = false;
+    if (questionRestartTimerRef.current) clearTimeout(questionRestartTimerRef.current);
+    questionRestartTimerRef.current = null;
+    questionStartInFlightRef.current = false;
+    setQuestionSessionActive(false);
+    await VisitorDiagnosticsModule?.stopVisitorSpeechRecognition?.().catch(() => {});
+  }, []);
+  const closeQuestionPanel = useCallback(async () => {
+    questionPanelOpenRef.current = false;
+    setQuestionPanelOpen(false);
+    if (questionIdleTimerRef.current) clearTimeout(questionIdleTimerRef.current);
+    questionIdleTimerRef.current = null;
+    if (questionSpeechWatchdogRef.current) clearTimeout(questionSpeechWatchdogRef.current);
+    questionSpeechWatchdogRef.current = null;
+    answerSpeechIdRef.current = '';
+    answerSpeechSourceRef.current = '';
+    setQuestionAnswer('');
+    setQuestionPrompt('');
+    await stopQuestionSession();
+  }, [stopQuestionSession]);
+  const resetQuestionIdleTimer = useCallback(() => {
+    if (questionIdleTimerRef.current) clearTimeout(questionIdleTimerRef.current);
+    questionIdleTimerRef.current = null;
+    if (!questionPanelOpenRef.current) return;
+    questionIdleTimerRef.current = setTimeout(() => {
+      questionIdleTimerRef.current = null;
+      closeQuestionPanel();
+    }, 12000);
+  }, [closeQuestionPanel]);
+  const startQuestionRecognition = useCallback(async () => {
+    if (!questionSessionActiveRef.current || questionStartInFlightRef.current) return;
+    questionStartInFlightRef.current = true;
+    try {
+      await VisitorDiagnosticsModule.startVisitorSpeechRecognition(languageRef.current);
+    } catch (error) {
+      if (questionSessionActiveRef.current) {
+        setError(error?.message || 'Speech recognition could not start. Check the TV microphone and Android speech service.');
+        await stopQuestionSession();
+      }
+    } finally {
+      questionStartInFlightRef.current = false;
+    }
+  }, [stopQuestionSession]);
+  const scheduleQuestionRecognition = useCallback((delay = 350) => {
+    if (questionRestartTimerRef.current) clearTimeout(questionRestartTimerRef.current);
+    if (!questionSessionActiveRef.current) return;
+    questionRestartTimerRef.current = setTimeout(() => {
+      questionRestartTimerRef.current = null;
+      if (questionSessionActiveRef.current) startQuestionRecognition();
+    }, delay);
+  }, [startQuestionRecognition]);
+  const pauseRecognitionForSpeech = useCallback(async () => {
+    if (questionRestartTimerRef.current) clearTimeout(questionRestartTimerRef.current);
+    questionRestartTimerRef.current = null;
+    await VisitorDiagnosticsModule?.stopVisitorSpeechRecognition?.().catch(() => {});
+  }, []);
+  const speakVisitorAnswer = useCallback(async (answer, source = 'faq', prompt = '') => {
+    if (!questionPanelOpenRef.current || !answer) return;
+    await pauseRecognitionForSpeech();
+    if (questionSpeechWatchdogRef.current) clearTimeout(questionSpeechWatchdogRef.current);
+    questionSpeechWatchdogRef.current = null;
+    const utteranceId = `visitor-answer-${Date.now()}-${++answerSpeechCounterRef.current}`;
+    answerSpeechIdRef.current = utteranceId;
+    answerSpeechSourceRef.current = source;
+    setQuestionPrompt(prompt);
+    setQuestionAnswer(answer);
+    resetQuestionIdleTimer();
+    try {
+      await VisitorDiagnosticsModule.speakVisitorResponse(answer, languageRef.current, utteranceId);
+    } catch (error) {
+      if (answerSpeechIdRef.current !== utteranceId) return;
+      answerSpeechIdRef.current = '';
+      answerSpeechSourceRef.current = '';
+      setError(error?.message || 'The saved answer is on screen, but its offline voice could not start.');
+      resetQuestionIdleTimer();
+      if (source === 'voice' && questionSessionActiveRef.current) scheduleQuestionRecognition(500);
+    }
+  }, [pauseRecognitionForSpeech, resetQuestionIdleTimer, scheduleQuestionRecognition]);
   useEffect(() => {
     if (!showWelcome) {
-      welcomeOpacity.setValue(0);
+      welcomeScale.setValue(1);
       return undefined;
     }
-    welcomeOpacity.setValue(0);
-    welcomeScale.setValue(0.9);
-    const entrance = Animated.parallel([
-      Animated.timing(welcomeOpacity, { toValue: 1, duration: 420, useNativeDriver: true }),
-      Animated.spring(welcomeScale, { toValue: 1, friction: 6, tension: 75, useNativeDriver: true }),
-    ]);
+    welcomeScale.setValue(0.94);
+    const entrance = Animated.spring(welcomeScale, { toValue: 1, friction: 6, tension: 75, useNativeDriver: true });
     entrance.start();
     sparkleMotion.forEach((motion) => motion.setValue(0));
     sparkleOpacity.forEach((opacity) => opacity.setValue(0));
@@ -602,18 +749,24 @@ function VisitorWelcomeScreen() {
       entrance.stop();
       sparkleAnimations.forEach((animation) => animation.stop());
     };
-  }, [showWelcome, sparkleMotion, sparkleOpacity, welcomeOpacity, welcomeScale]);
+  }, [showWelcome, sparkleMotion, sparkleOpacity, welcomeScale]);
   useEffect(() => {
     let cancelled = false;
     let welcomeTimer = null;
+    let selectedCameraId = '';
+    let cameraStartInFlight = false;
     const presence = DeviceEventEmitter.addListener('visitorPresence', (event) => {
       const arrived = event?.state === 'present';
       if (welcomeTimer) clearTimeout(welcomeTimer);
       if (arrived) {
         setShowWelcome(true);
+        setGestureCount((count) => count + 1);
+        setQuestionAnswer('');
         welcomeTimer = setTimeout(() => setShowWelcome(false), 6500);
         VisitorDiagnosticsModule?.speakOfflineWelcome?.(messageRef.current, languageRef.current).catch(() => {});
-      } else setShowWelcome(false);
+      } else {
+        setShowWelcome(false);
+      }
     });
     const status = DeviceEventEmitter.addListener('visitorDetectionStatus', (event) => {
       if (['error', 'unavailable', 'permission_required'].includes(event?.state)) setError(event.message || 'Camera unavailable');
@@ -623,7 +776,83 @@ function VisitorWelcomeScreen() {
       if (value?.message) { messageRef.current = value.message; setMessage(value.message); }
       if (value?.language) languageRef.current = value.language;
       if (value?.cameraFacing === 'front' || value?.cameraFacing === 'back') cameraFacingRef.current = value.cameraFacing;
-      setWallConfig((current) => ({ ...current, ...Object.fromEntries(Object.keys(DEFAULT_WELCOME_WALL).filter((key) => typeof value?.[key] === 'string').map((key) => [key, value[key]])) }));
+      if (typeof value?.faqJson === 'string') {
+        const parsed = parseVisitorFaqs(value.faqJson);
+        faqListRef.current = parsed;
+        setFaqList(parsed);
+      }
+      setWallConfig(readWelcomeWallConfig(value));
+    });
+    const recognition = DeviceEventEmitter.addListener('visitorSpeechRecognition', (event) => {
+      if (event?.state === 'speech_started') {
+        resetQuestionIdleTimer();
+      } else if (event?.state === 'result' && event.transcript) {
+        if (questionPanelOpenRef.current && questionSessionActiveRef.current) {
+          resetQuestionIdleTimer();
+          const fallback = languageRef.current === 'hi-IN'
+            ? 'Maaf kijiye, is sawal ka jawab saved FAQ mein nahi mila. Kripya staff se poochhein.'
+            : 'Sorry, I could not find that answer in the saved FAQs. Please ask a staff member.';
+          const answer = findVisitorFaqAnswer(event.transcript, faqListRef.current) || fallback;
+          speakVisitorAnswer(answer, 'voice', event.transcript);
+        }
+      } else if (event?.state === 'error') {
+        if (questionSessionActiveRef.current) scheduleQuestionRecognition(500);
+      }
+    });
+    const speech = DeviceEventEmitter.addListener('visitorSpeechStatus', (event) => {
+      if (event?.state === 'speaking') {
+        setAvatarSpeaking(true);
+        pauseRecognitionForSpeech();
+        if (event?.utteranceId === answerSpeechIdRef.current && questionIdleTimerRef.current) {
+          clearTimeout(questionIdleTimerRef.current);
+          questionIdleTimerRef.current = null;
+        }
+        if (event?.utteranceId === answerSpeechIdRef.current) {
+          if (questionSpeechWatchdogRef.current) clearTimeout(questionSpeechWatchdogRef.current);
+          const activeUtteranceId = answerSpeechIdRef.current;
+          questionSpeechWatchdogRef.current = setTimeout(() => {
+            if (answerSpeechIdRef.current !== activeUtteranceId) return;
+            const source = answerSpeechSourceRef.current;
+            answerSpeechIdRef.current = '';
+            answerSpeechSourceRef.current = '';
+            questionSpeechWatchdogRef.current = null;
+            setQuestionAnswer('');
+            setQuestionPrompt('');
+            resetQuestionIdleTimer();
+            if (source === 'voice' && questionSessionActiveRef.current) scheduleQuestionRecognition(500);
+          }, 45000);
+        }
+      } else if (event?.state === 'done' || event?.state === 'error') {
+        setAvatarSpeaking(false);
+        if (event?.utteranceId === answerSpeechIdRef.current) {
+          if (questionSpeechWatchdogRef.current) clearTimeout(questionSpeechWatchdogRef.current);
+          questionSpeechWatchdogRef.current = null;
+          const source = answerSpeechSourceRef.current;
+          answerSpeechIdRef.current = '';
+          answerSpeechSourceRef.current = '';
+          setQuestionAnswer('');
+          setQuestionPrompt('');
+          resetQuestionIdleTimer();
+          if (source === 'voice' && questionSessionActiveRef.current) scheduleQuestionRecognition();
+        }
+      }
+    });
+    const startDetection = async () => {
+      if (cancelled || !selectedCameraId || cameraStartInFlight) return;
+      cameraStartInFlight = true;
+      try {
+        await VisitorDiagnosticsModule.startFaceDetection(selectedCameraId, { arrivalDebounceMs: 700, visitorGoneMs: 1600, cooldownMs: 0 });
+      } catch (e) {
+        if (!cancelled) setError(e?.message || 'Could not start visitor camera.');
+      } finally { cameraStartInFlight = false; }
+    };
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        VisitorDiagnosticsModule?.stopFaceDetection?.().catch(() => {});
+        stopQuestionSession();
+      } else if (selectedCameraId) {
+        startDetection();
+      }
     });
     const begin = async () => {
       try {
@@ -631,7 +860,12 @@ function VisitorWelcomeScreen() {
         if (saved?.message && !cancelled) { messageRef.current = saved.message; setMessage(saved.message); }
         if (saved?.language) languageRef.current = saved.language;
         if (saved?.cameraFacing === 'front' || saved?.cameraFacing === 'back') cameraFacingRef.current = saved.cameraFacing;
-        if (!cancelled) setWallConfig({ ...DEFAULT_WELCOME_WALL, ...Object.fromEntries(Object.keys(DEFAULT_WELCOME_WALL).filter((key) => typeof saved?.[key] === 'string').map((key) => [key, saved[key]])) });
+        const savedFaqs = parseVisitorFaqs(saved?.faqJson);
+        faqListRef.current = savedFaqs;
+        if (!cancelled) setFaqList(savedFaqs);
+        if (!cancelled) setFaqLoading(false);
+        if (!cancelled) setWallConfig(readWelcomeWallConfig(saved));
+        if (cancelled) return;
         let allowed = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
         if (!allowed) {
           const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
@@ -646,48 +880,179 @@ function VisitorWelcomeScreen() {
         const camera = cameras?.find((item) => item.facing === cameraFacingRef.current)
           || cameras?.find((item) => item.external);
         if (!camera?.id) throw new Error(`The saved ${cameraFacingRef.current} camera is unavailable. Connect a compatible camera or save the other camera choice in CMS.`);
-        if (!cancelled) await VisitorDiagnosticsModule.startFaceDetection(camera.id, { arrivalDebounceMs: 700, visitorGoneMs: 1600, cooldownMs: 0 });
+        selectedCameraId = camera.id;
+        if (!cancelled) await startDetection();
       } catch (e) { if (!cancelled) setError(e?.message || 'Could not start visitor camera.'); }
     };
     begin();
     return () => {
-      cancelled = true; presence.remove(); status.remove(); config.remove();
+      cancelled = true; presence.remove(); status.remove(); config.remove(); recognition.remove(); speech.remove();
+      appStateSubscription.remove();
       if (welcomeTimer) clearTimeout(welcomeTimer);
+      questionSessionActiveRef.current = false;
+      if (questionIdleTimerRef.current) clearTimeout(questionIdleTimerRef.current);
+      if (questionRestartTimerRef.current) clearTimeout(questionRestartTimerRef.current);
+      if (questionSpeechWatchdogRef.current) clearTimeout(questionSpeechWatchdogRef.current);
+      questionPanelOpenRef.current = false;
+      answerSpeechIdRef.current = '';
+      answerSpeechSourceRef.current = '';
+      questionIdleTimerRef.current = null;
+      questionRestartTimerRef.current = null;
+      questionSpeechWatchdogRef.current = null;
+      VisitorDiagnosticsModule?.stopVisitorSpeechRecognition?.().catch(() => {});
       VisitorDiagnosticsModule?.stopFaceDetection?.().catch(() => {});
     };
-  }, []);
-  const cornerColor = wallConfig.cornerFrameColor;
-  const cornerTreatment = wallConfig.cornerFrameStyle === 'dashed'
-    ? { borderStyle: 'dashed' }
-    : wallConfig.cornerFrameStyle === 'neon'
-      ? { shadowColor: cornerColor, shadowOpacity: 0.85, shadowRadius: 12, elevation: 8 }
-      : {};
-  return <View style={styles.visitorStage}>
-    <VisitorCameraPreview style={StyleSheet.absoluteFill} />
-    <View pointerEvents="none" style={styles.visitorBrandRow}>
-      {wallConfig.wallLogoUri ? <View style={[styles.visitorLogoCircle, { borderColor: cornerColor }]}><Image source={{ uri: wallConfig.wallLogoUri }} resizeMode="contain" style={styles.visitorLogoImage} /></View> : null}
-      <Text numberOfLines={1} style={[styles.visitorBrandText, { color: wallConfig.wallTextColor }]}>{wallConfig.wallTitle}</Text>
+  }, [pauseRecognitionForSpeech, resetQuestionIdleTimer, scheduleQuestionRecognition, speakVisitorAnswer, stopQuestionSession]);
+  const askVisitorQuestion = async () => {
+    if (questionSessionActiveRef.current) {
+      setError('');
+      await stopQuestionSession();
+      resetQuestionIdleTimer();
+      return;
+    }
+    if (!questionPanelOpenRef.current) return;
+    if (questionIdleTimerRef.current) clearTimeout(questionIdleTimerRef.current);
+    questionIdleTimerRef.current = null;
+    try {
+      setError('');
+      let allowed = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      if (!allowed) {
+        const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
+          title: 'Allow microphone access',
+          message: 'The microphone is used only while the visitor asks a question.',
+          buttonPositive: 'Allow', buttonNegative: 'Deny', buttonNeutral: 'Not now',
+        });
+        allowed = result === PermissionsAndroid.RESULTS.GRANTED;
+      }
+      if (!allowed) {
+        setError('Allow microphone access in Android Settings to ask a question.');
+        resetQuestionIdleTimer();
+        return;
+      }
+      if (!questionPanelOpenRef.current) return;
+      questionSessionActiveRef.current = true;
+      setQuestionSessionActive(true);
+      setQuestionAnswer('');
+      resetQuestionIdleTimer();
+      await startQuestionRecognition();
+    } catch (error) {
+      setError(error?.message || 'Could not start Click & Ask Q. Check microphone permission and the TV speech service.');
+      await stopQuestionSession();
+      resetQuestionIdleTimer();
+    }
+  };
+  const toggleQuestionPanel = () => {
+    if (questionPanelOpenRef.current) {
+      closeQuestionPanel();
+      return;
+    }
+    questionPanelOpenRef.current = true;
+    setQuestionPanelOpen(true);
+    pauseRecognitionForSpeech();
+    setQuestionAnswer('');
+    setQuestionPrompt('');
+    setError('');
+    resetQuestionIdleTimer();
+    if (!faqListRef.current.length) {
+      setFaqLoading(true);
+      VisitorDiagnosticsModule.getWelcomeConfig().then((saved) => {
+        if (!questionPanelOpenRef.current) return;
+        const savedFaqs = parseVisitorFaqs(saved?.faqJson);
+        faqListRef.current = savedFaqs;
+        setFaqList(savedFaqs);
+      }).catch(() => {}).finally(() => setFaqLoading(false));
+    }
+  };
+  const answerSavedFaq = async (question, answer) => {
+    if (!questionPanelOpenRef.current) return;
+    setError('');
+    resetQuestionIdleTimer();
+    if (questionSessionActiveRef.current) await stopQuestionSession();
+    await speakVisitorAnswer(answer, 'faq', question);
+  };
+  const activateQuestionButton = () => {
+    const now = Date.now();
+    if (now - lastQuestionButtonActivationRef.current < 700) return;
+    lastQuestionButtonActivationRef.current = now;
+    toggleQuestionPanel();
+  };
+  const responsiveHeaderFontSize = Math.max(10 * uiScale, wallConfig.wallHeaderFontSize * uiScale);
+  const headerVerticalPadding = Math.max(5 * uiScale, responsiveHeaderFontSize * 0.1);
+  const headerLogoSize = Math.min(84 * uiScale, Math.max(32 * uiScale, responsiveHeaderFontSize * 0.85));
+  const headerHorizontalPadding = Math.max(8 * uiScale, responsiveHeaderFontSize * 0.1);
+  const headerGap = Math.max(4 * uiScale, responsiveHeaderFontSize * 0.1);
+  const headerHeight = Math.max(42 * uiScale, responsiveHeaderFontSize * 1.2 + headerVerticalPadding * 2, (wallConfig.wallLogoUri ? headerLogoSize : 0) + headerVerticalPadding * 2);
+  const preferredAvatarTop = avatarOnly ? Math.max(height * 0.2, Math.max(headerHeight, headerMeasuredHeight) + 18 * uiScale) : Math.max(75 * uiScale, height * 0.16);
+  const desiredAvatarHeight = avatarOnly ? Math.max(120 * uiScale, Math.min(height * 0.54, width * 0.78)) : Math.max(100 * uiScale, Math.min(height * 0.7, width * 0.75));
+  const avatarHeight = avatarOnly ? Math.min(desiredAvatarHeight, Math.max(0, height - preferredAvatarTop)) : desiredAvatarHeight;
+  const avatarWidth = Math.min(avatarHeight * 0.554, width * 0.72);
+  const avatarTop = avatarOnly ? preferredAvatarTop : Math.min(preferredAvatarTop, Math.max(0, height - avatarHeight));
+  const avatarRight = avatarOnly && width > height ? width * 0.08 : avatarOnly ? (width - avatarWidth) / 2 : width * 0.03;
+  const welcomePanelRight = height > width ? '43%' : avatarOnly ? '38%' : '37%';
+  const welcomePanelWidth = width * (height > width ? 0.52 : avatarOnly ? 0.59 : 0.58);
+  const responsiveWelcomeFontSize = Math.max(10 * uiScale, wallConfig.welcomeMessageFontSize * uiScale);
+  const welcomePanelPaddingHorizontal = Math.max(14 * uiScale, responsiveWelcomeFontSize * 0.27);
+  const welcomePanelPaddingVertical = Math.max(12 * uiScale, responsiveWelcomeFontSize * 0.2);
+  const welcomePanelMinHeight = Math.max(135 * uiScale, responsiveWelcomeFontSize * 2.6);
+  const welcomeEyebrowFontSize = Math.max(10, responsiveWelcomeFontSize * 0.28);
+  const welcomeCaptionFontSize = Math.max(10, Math.min(24, responsiveWelcomeFontSize * 0.34));
+  const qnaWidth = Math.min(Math.max(width * (embedded ? 0.48 : 0.22), embedded ? 132 * uiScale : 200), embedded ? Math.max(132 * uiScale, width * 0.48) : 360);
+  const handleStageLayout = embedded ? (event) => {
+    const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
+    setEmbeddedSize((current) => Math.abs(current.width - nextWidth) > 1 || Math.abs(current.height - nextHeight) > 1 ? { width: nextWidth, height: nextHeight } : current);
+  } : undefined;
+  return <View onLayout={handleStageLayout} style={[styles.visitorStage, avatarOnly && { backgroundColor: wallConfig.avatarScreenBackgroundColor }]}>
+    {!avatarOnly ? <VisitorCameraPreview pointerEvents="none" style={StyleSheet.absoluteFill} /> : null}
+    <VisitorAvatarView pointerEvents="auto" mode="welcome" gestureCount={gestureCount} speaking={avatarSpeaking} style={{ position: 'absolute', right: avatarRight, top: avatarTop, width: avatarWidth, height: avatarHeight }} />
+    <View onLayout={(event) => { const measured = event.nativeEvent.layout.height; setHeaderMeasuredHeight((current) => Math.abs(current - measured) > 1 ? measured : current); }} pointerEvents="none" style={[styles.visitorBrandRow, { left: 0, right: 0, width: '100%', minHeight: headerHeight, top: 0, alignSelf: 'stretch', paddingHorizontal: headerHorizontalPadding, paddingVertical: headerVerticalPadding, borderRadius: 0, gap: headerGap, backgroundColor: wallConfig.wallHeaderBackgroundColor }]}>
+      {wallConfig.wallLogoUri ? <View style={[styles.visitorLogoCircle, { width: headerLogoSize, height: headerLogoSize, borderRadius: headerLogoSize / 2 }]}><Image source={{ uri: wallConfig.wallLogoUri }} resizeMode="contain" style={styles.visitorLogoImage} /></View> : null}
+      <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorBrandText, { color: wallConfig.wallHeaderTextColor, fontSize: responsiveHeaderFontSize, lineHeight: responsiveHeaderFontSize * 1.2 }]}>{wallConfig.wallTitle}</Text>
     </View>
-    {wallConfig.cornerFrameStyle === 'full' ? <View pointerEvents="none" style={[styles.visitorFullFrame, { borderColor: cornerColor }]} /> : <>
-      <View pointerEvents="none" style={[styles.visitorCornerTopLeft, cornerTreatment, { borderColor: cornerColor }]} />
-      <View pointerEvents="none" style={[styles.visitorCornerTopRight, cornerTreatment, { borderColor: cornerColor }]} />
-      <View pointerEvents="none" style={[styles.visitorCornerBottomLeft, cornerTreatment, { borderColor: cornerColor }]} />
-      <View pointerEvents="none" style={[styles.visitorCornerBottomRight, cornerTreatment, { borderColor: cornerColor }]} />
-      {wallConfig.cornerFrameStyle === 'double' ? <>
-        <View pointerEvents="none" style={[styles.visitorCornerInnerTopLeft, { borderColor: cornerColor }]} />
-        <View pointerEvents="none" style={[styles.visitorCornerInnerTopRight, { borderColor: cornerColor }]} />
-        <View pointerEvents="none" style={[styles.visitorCornerInnerBottomLeft, { borderColor: cornerColor }]} />
-        <View pointerEvents="none" style={[styles.visitorCornerInnerBottomRight, { borderColor: cornerColor }]} />
-      </> : null}
-    </>}
     {showWelcome ? <>
       {WELCOME_SPARKLES.map((sparkle, index) => <Animated.Text key={`welcome-sparkle-${index}`} pointerEvents="none" style={[styles.visitorSparkle, { left: sparkle.left, top: sparkle.top, color: sparkle.color, fontSize: sparkle.size, opacity: sparkleOpacity[index], transform: [{ translateX: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dx] }) }, { translateY: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dy] }) }, { scale: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0.15, 1.35] }) }] }]}>{sparkle.glyph}</Animated.Text>)}
-      <Animated.View pointerEvents="none" style={[styles.visitorWelcomePanel, { opacity: welcomeOpacity, transform: [{ scale: welcomeScale }] }]}>
-        <Text style={[styles.visitorWelcomeEyebrow, { color: cornerColor }]}>✦  YOU’RE IN THE MOMENT  ✦</Text>
-        <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorWelcomeText, { color: wallConfig.wallTextColor }]}>{message}</Text>
-        <Text style={[styles.visitorWelcomeHashtag, { color: wallConfig.wallTextColor }]}>{wallConfig.wallSubtitle}</Text>
-      </Animated.View>
     </> : null}
+    <Animated.View pointerEvents="none" style={[styles.visitorWelcomePanel, { right: welcomePanelRight, minHeight: welcomePanelMinHeight, paddingHorizontal: welcomePanelPaddingHorizontal, paddingVertical: welcomePanelPaddingVertical, bottom: embedded ? 4 * uiScale : '7%', borderRadius: Math.max(16 * uiScale, responsiveWelcomeFontSize * 0.3), transform: [{ scale: welcomeScale }] }]}>
+      <Text style={[styles.visitorWelcomeEyebrow, { fontSize: welcomeEyebrowFontSize, letterSpacing: Math.max(1 * uiScale, welcomeEyebrowFontSize * 0.16), marginBottom: Math.max(4 * uiScale, welcomeEyebrowFontSize * 0.35) }]}>A WARM WELCOME</Text>
+      <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorWelcomeText, { fontSize: responsiveWelcomeFontSize, lineHeight: responsiveWelcomeFontSize * 1.2, color: wallConfig.wallTextColor }]}>{message}</Text>
+      <Text style={[styles.visitorWelcomeHashtag, { fontSize: welcomeCaptionFontSize, letterSpacing: Math.max(0.5 * uiScale, welcomeCaptionFontSize * 0.055), marginTop: Math.max(4 * uiScale, welcomeCaptionFontSize * 0.35), color: wallConfig.wallTextColor }]}>{wallConfig.wallSubtitle}</Text>
+    </Animated.View>
+    <View style={[styles.visitorQnaPanel, !questionPanelOpen && { right: embedded ? 4 * uiScale : '3%', bottom: embedded ? 4 * uiScale : '7%', padding: 0, borderRadius: 0, backgroundColor: 'transparent' }, questionPanelOpen && styles.visitorQnaFullscreen, { width: questionPanelOpen ? '100%' : qnaWidth }]}>
+      {questionPanelOpen ? <>
+        <View style={styles.visitorQnaHeader}>
+          <View style={styles.visitorQnaHeaderCopy}>
+            <Text style={[styles.visitorQnaTitle, embedded && { fontSize: Math.max(18, 27 * uiScale) }]}>Ask NextView</Text>
+            <Text style={[styles.visitorQnaSubtitle, embedded && { fontSize: Math.max(10, 14 * uiScale) }]}>Choose a saved question</Text>
+          </View>
+          <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel="Close questions" onPress={closeQuestionPanel} style={[styles.visitorQnaCloseButton, embedded && { width: Math.max(38, 50 * uiScale), height: Math.max(38, 50 * uiScale) }]}>
+            <Text style={[styles.visitorQnaCloseText, embedded && { fontSize: Math.max(22, 30 * uiScale) }]}>×</Text>
+          </TouchableOpacity>
+        </View>
+        {questionAnswer ? <ScrollView style={styles.visitorChatTranscript} contentContainerStyle={[styles.visitorChatTranscriptContent, embedded && { padding: 10 * uiScale, gap: 8 * uiScale }]} nestedScrollEnabled>
+          <View style={[styles.visitorChatQuestion, embedded && { padding: 10 * uiScale, borderRadius: 10 * uiScale }]}>
+            <Text style={[styles.visitorChatLabel, embedded && { fontSize: Math.max(10, 13 * uiScale) }]}>QUESTION</Text>
+            <Text adjustsFontSizeToFit style={[styles.visitorChatQuestionText, embedded && { fontSize: Math.max(14, 24 * uiScale), lineHeight: Math.max(18, 31 * uiScale) }]}>{questionPrompt || 'Your question'}</Text>
+          </View>
+          <View style={[styles.visitorChatAnswer, embedded && { padding: 10 * uiScale, borderRadius: 10 * uiScale }]}>
+            <Text style={[styles.visitorChatLabel, { color: '#FFD36A' }, embedded && { fontSize: Math.max(10, 13 * uiScale) }]}>ANSWER</Text>
+            <Text adjustsFontSizeToFit style={[styles.visitorChatAnswerText, embedded && { fontSize: Math.max(16, 30 * uiScale), lineHeight: Math.max(22, 39 * uiScale) }]}>{questionAnswer}</Text>
+          </View>
+        </ScrollView> : <ScrollView style={[styles.visitorFaqList, styles.visitorFaqFullscreenList]} contentContainerStyle={styles.visitorFaqListContent} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          {faqLoading && !faqList.length ? <Text style={styles.visitorFaqEmpty}>Loading saved questions...</Text> : faqList.length ? faqList.map((faq, index) => <TouchableOpacity key={`${index}-${faq.question}`} focusable accessible accessibilityRole="button" accessibilityLabel={`Q&A ${index + 1}: ${faq.question}`} onPress={() => answerSavedFaq(faq.question, faq.answer)} style={[styles.visitorFaqRow, styles.visitorFaqFullscreenRow, embedded && { padding: 8 * uiScale, borderRadius: 8 * uiScale }]}>
+            <Text style={[styles.visitorFaqNumber, embedded && { fontSize: Math.max(10, 13 * uiScale) }]}>Q&amp;A {index + 1}</Text>
+            <Text style={[styles.visitorFaqQuestion, styles.visitorFaqFullscreenQuestion, embedded && { fontSize: Math.max(13, 19 * uiScale), lineHeight: Math.max(17, 25 * uiScale) }]}>{faq.question}</Text>
+          </TouchableOpacity>) : <Text style={styles.visitorFaqEmpty}>No saved questions</Text>}
+        </ScrollView>}
+        <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel={questionSessionActive ? 'Stop voice question listening' : 'Ask a question by voice'} onPress={askVisitorQuestion} style={[styles.visitorVoiceButton, styles.visitorVoiceFullscreenButton, embedded && { minHeight: Math.max(34, 46 * uiScale), paddingHorizontal: 10 * uiScale, paddingVertical: 6 * uiScale }]}>
+          <Text style={[styles.visitorVoiceButtonText, embedded && { fontSize: Math.max(11, 15 * uiScale) }]}>{questionSessionActive ? 'Stop voice question' : 'Ask by voice'}</Text>
+        </TouchableOpacity>
+      </> : <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel="Ask questions" hitSlop={14} onTouchEnd={activateQuestionButton} onPress={activateQuestionButton} style={[styles.visitorAskButton, embedded && { width: Math.max(42, 80 * uiScale), height: Math.max(42, 80 * uiScale), minWidth: Math.max(42, 80 * uiScale), minHeight: Math.max(42, 80 * uiScale), borderRadius: Math.max(21, 40 * uiScale), paddingHorizontal: 4 * uiScale, paddingVertical: 4 * uiScale }]}>
+        <View style={[styles.visitorAskIconBubble, embedded && { width: Math.max(17, 25 * uiScale), height: Math.max(15, 20 * uiScale), borderRadius: Math.max(5, 7 * uiScale) }]}>
+          <Text style={[styles.visitorAskIconText, embedded && { fontSize: Math.max(12, 17 * uiScale), lineHeight: Math.max(13, 18 * uiScale) }]}>?</Text>
+          <View style={[styles.visitorAskIconTail, embedded && { left: Math.max(3, 5 * uiScale), width: Math.max(5, 7 * uiScale), height: Math.max(5, 7 * uiScale) }]} />
+        </View>
+        <Text style={[styles.visitorAskButtonText, embedded && { fontSize: Math.max(10, 13 * uiScale), lineHeight: Math.max(11, 15 * uiScale) }]}>Ask</Text>
+      </TouchableOpacity>}
+    </View>
     {error ? <View pointerEvents="none" style={styles.visitorErrorPanel}><Text style={styles.visitorErrorText}>{error}</Text></View> : null}
   </View>;
 }
@@ -740,6 +1105,8 @@ function App() {
   const [loginButtonFocused, setLoginButtonFocused] = useState(false);
   const [homeFocused, setHomeFocused] = useState('ads');
   const [showVisitorDiagnostics, setShowVisitorDiagnostics] = useState(false);
+  const [bootLaunchPermission, setBootLaunchPermission] = useState(null);
+  const [visitorDisplayMode, setVisitorDisplayMode] = useState('camera');
   const [visitorRunKey, setVisitorRunKey] = useState(0);
   const [adsPlaylist, setAdsPlaylist] = useState([]);
   const [adsActive, setAdsActive] = useState(false);
@@ -764,6 +1131,20 @@ function App() {
   // first frame of the next video. This prevents the usual black flash between
   // an image/PDF and a video.
   const [adsVideoReady, setAdsVideoReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const refreshOverlayAccess = async () => {
+      try {
+        const allowed = Boolean(await CmsServerModule?.hasOverlayPermission?.());
+        if (active) setBootLaunchPermission(allowed);
+      } catch (_) { if (active) setBootLaunchPermission(false); }
+    };
+    refreshOverlayAccess();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') refreshOverlayAccess();
+    });
+    return () => { active = false; subscription.remove(); };
+  }, []);
   useEffect(() => {
       if (!publishedScreen || showVisitorDiagnostics) return undefined;
     const timers = [];
@@ -801,16 +1182,50 @@ function App() {
   const processedCmsCommandIdsRef = useRef(new Set());
   const playlistRef = useRef([]);
   const lastPlaybackIntentRef = useRef(null);
+  const playbackModeEpochRef = useRef(0);
   const restoreAdsStateRef = useRef(null);
   playlistRef.current = playlist;
-  const savePlaybackIntent = useCallback((intent) => {
+  const savePlaybackIntent = useCallback(async (intent, expectedEpoch = playbackModeEpochRef.current) => {
+    if (expectedEpoch !== playbackModeEpochRef.current) return false;
+    const activeMode = lastPlaybackIntentRef.current?.type;
+    if (activeMode && activeMode !== intent?.type) return false;
     lastPlaybackIntentRef.current = intent;
-    CmsServerModule?.saveLastPlaybackIntent?.(JSON.stringify(intent));
+    try {
+      if (!CmsServerModule?.saveLastPlaybackIntent) return false;
+      const saved = (await CmsServerModule.saveLastPlaybackIntent(JSON.stringify(intent))) === true;
+      return saved && expectedEpoch === playbackModeEpochRef.current;
+    } catch (_) { return false; }
   }, []);
-  const markHomePlayback = useCallback(() => {
-    savePlaybackIntent({ type: 'home' });
-    CmsServerModule?.clearSavedWebPlayback?.();
-  }, [savePlaybackIntent]);
+  const beginPlaybackModeTransition = useCallback((intent) => {
+    const transition = { epoch: ++playbackModeEpochRef.current, previousIntent: lastPlaybackIntentRef.current };
+    if (intent) lastPlaybackIntentRef.current = intent;
+    return transition;
+  }, []);
+  const cancelPlaybackModeTransition = useCallback((transition) => {
+    if (transition && playbackModeEpochRef.current === transition.epoch) {
+      lastPlaybackIntentRef.current = transition.previousIntent;
+      playbackModeEpochRef.current += 1;
+    }
+  }, []);
+  const commitPlaybackIntent = useCallback(async (intent, transition = null) => {
+    const activeTransition = transition || beginPlaybackModeTransition(intent);
+    const { epoch, previousIntent } = activeTransition;
+    if (playbackModeEpochRef.current !== epoch) return null;
+    if (!(await savePlaybackIntent(intent, epoch))) {
+      if (playbackModeEpochRef.current === epoch) lastPlaybackIntentRef.current = previousIntent;
+      throw new Error('The TV could not save the active playback mode. Try the mode again.');
+    }
+    if (playbackModeEpochRef.current !== epoch) return null;
+    return epoch;
+  }, [beginPlaybackModeTransition, savePlaybackIntent]);
+  const markHomePlayback = useCallback(async () => {
+    try {
+      const modeEpoch = await commitPlaybackIntent({ type: 'home' });
+      if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return false;
+      CmsServerModule?.clearSavedWebPlayback?.();
+      return true;
+    } catch (_) { return false; }
+  }, [commitPlaybackIntent]);
   const recordPlaybackError = (source, error) => {
     const message = typeof error === 'string' ? error : error?.message || 'Playback failed.';
     CmsServerModule?.recordPlaybackError?.(source, message);
@@ -843,9 +1258,17 @@ function App() {
       adsAccessSettingsOpenedRef.current = false;
     }
   };
+  const openBootLaunchSettings = async () => {
+    try {
+      if (!CmsServerModule?.openOverlayPermissionSettings) throw new Error('Install the updated APK to open boot-launch permission settings.');
+      await CmsServerModule.openOverlayPermissionSettings();
+    } catch (error) {
+      Alert.alert('TV boot launch', error?.message || 'Android could not open Display over other apps settings.');
+    }
+  };
 
-  const closeViewer = useCallback(() => {
-    markHomePlayback();
+  const closeViewer = useCallback((persistHome = true) => {
+    if (persistHome) markHomePlayback();
     setTimerEnabled(false);
     PDFRendererModule?.closeDocument?.().catch(() => {});
     setDocumentIndex(0);
@@ -860,19 +1283,29 @@ function App() {
   }, [markHomePlayback]);
 
   const stopAds = useCallback(async (manual = true) => {
-    if (manual) { setAdsAutoSuppressed(true); markHomePlayback(); }
+    if (manual) {
+      const modeEpoch = await commitPlaybackIntent({ type: 'home' });
+      if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return false;
+      setAdsAutoSuppressed(true);
+      CmsServerModule?.clearSavedWebPlayback?.();
+    }
     setAdsActive(false);
     setAdsImage(null);
     setAdsVideoReady(false);
     setAdsPdfPage(0);
     setAdsPdfPageCount(0);
     await PDFRendererModule?.closeDocument?.().catch(() => {});
-  }, [markHomePlayback]);
+    return true;
+  }, [commitPlaybackIntent]);
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showVisitorDiagnostics) {
         setShowVisitorDiagnostics(false);
+        setPublishedScreen(null);
+        CmsServerModule?.clearPublishedScreen?.().catch(() => {});
+        markHomePlayback();
+        setAdsAutoSuppressed(true);
         return true;
       }
       if (webPlayback) {
@@ -903,6 +1336,7 @@ function App() {
   // picker permissions, app restarts, and TV reboots.
   useEffect(() => {
     let active = true;
+    const startupModeEpoch = playbackModeEpochRef.current;
     const loadSavedPlaylist = Promise.resolve([]);
     const loadSettings = CmsServerModule?.getViewerSettings
       ? CmsServerModule.getViewerSettings()
@@ -916,9 +1350,10 @@ function App() {
     const loadPublishedScreen = CmsServerModule?.getPublishedScreen
       ? CmsServerModule.getPublishedScreen()
       : Promise.resolve(null);
-    Promise.all([loadSavedPlaylist, loadSettings, loadWebPlayback, loadPlaybackIntent, loadPublishedScreen])
-      .then(async ([items, settings, savedWebPlayback, rawIntent, rawScreen]) => {
-        if (!active) return;
+    Promise.allSettled([loadSavedPlaylist, loadSettings, loadWebPlayback, loadPlaybackIntent, loadPublishedScreen])
+      .then(async (results) => {
+        if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
+        const [items, settings, savedWebPlayback, rawIntent, rawScreen] = results.map((result) => result.status === 'fulfilled' ? result.value : null);
         const saved = Array.from(items || []);
         playlistRef.current = saved;
         setPlaylist(saved);
@@ -929,32 +1364,69 @@ function App() {
         setRotation(savedRotation);
         const savedAdsRotation = ((Number(settings?.adsRotation) || 0) % 360 + 360) % 360;
         setAdsRotation(savedAdsRotation);
+        const intentReadFailed = results[3].status !== 'fulfilled';
         let intent = null;
-        try { intent = rawIntent ? JSON.parse(rawIntent) : null; } catch (_) { intent = null; }
+        let intentMalformed = false;
+        try { intent = rawIntent ? JSON.parse(rawIntent) : null; } catch (_) { intentMalformed = Boolean(rawIntent); }
+        if (intentReadFailed || intentMalformed) {
+          intent = { type: 'home' };
+          await savePlaybackIntent(intent);
+          if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
+        }
         let screen = null;
         try { screen = rawScreen ? JSON.parse(rawScreen) : null; } catch (_) { screen = null; }
-        if (screen?.version === 1 && Array.isArray(screen.sections) && screen.sections.length > 0) {
-          setPublishedScreen(screen);
-          setSectionMediaIndexes(screen.sectionMediaIndexes || {});
-          setAdsAutoSuppressed(true);
-        }
+        const savedScreenIsValid = screen?.version === 1 && Array.isArray(screen.sections) && screen.sections.length > 0;
         if (!intent && savedWebPlayback && ['web', 'youtube'].includes(savedWebPlayback.kind) && savedWebPlayback.url) {
           intent = { type: 'web', ...savedWebPlayback };
         }
         if (intent?.type === 'pdf') {
           intent = { type: 'home' };
-          savePlaybackIntent(intent);
+          await savePlaybackIntent(intent);
+          if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
         }
-        if (intent && ['web', 'ads', 'home'].includes(intent.type)) {
+        if (intent?.type === 'visitor' && !['camera', 'avatar'].includes(intent.mode)) {
+          intent = { type: 'home' };
+          await savePlaybackIntent(intent);
+          if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
+        }
+        if (intent && !['web', 'pdf', 'ads', 'home', 'published', 'visitor'].includes(intent.type)) {
+          intent = { type: 'home' };
+          await savePlaybackIntent(intent);
+          if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
+        }
+        if (intent && ['web', 'ads', 'home', 'published', 'visitor'].includes(intent.type)) {
           lastPlaybackIntentRef.current = intent;
         } else intent = null;
+        const restorePublishedScreen = savedScreenIsValid && (!intent || intent.type === 'published');
+        if (restorePublishedScreen) {
+          setPublishedScreen(screen);
+          setSectionMediaIndexes(screen.sectionMediaIndexes || {});
+          setAdsAutoSuppressed(true);
+        } else if (savedScreenIsValid && intent && intent.type !== 'published') {
+          // Any explicit newer mode, including Home, takes precedence over a
+          // stale published config left behind by an older transition.
+          if (CmsServerModule?.clearPublishedScreen) await CmsServerModule.clearPublishedScreen().catch(() => {});
+        }
+        if (!active || startupModeEpoch !== playbackModeEpochRef.current) return;
+        if (intent?.type === 'published' && !savedScreenIsValid) {
+          intent = { type: 'home' };
+          lastPlaybackIntentRef.current = intent;
+          await savePlaybackIntent(intent);
+        }
         if (intent?.type === 'web' && ['web', 'youtube'].includes(intent.kind) && intent.url) {
           const webRotation = ((Number(intent.rotation ?? savedWebPlayback?.rotation) || 0) % 360 + 360) % 360;
           setWebPlayback({ kind: intent.kind, url: intent.url, videoId: intent.videoId || '', rotation: webRotation });
           setAdsAutoSuppressed(true);
         } else if (intent?.type === 'ads') {
+          setAdsAutoSuppressed(false);
           restoreAdsStateRef.current = intent;
           if (Number.isFinite(Number(intent.rotation))) setAdsRotation(((Number(intent.rotation) % 360) + 360) % 360);
+        } else if (intent?.type === 'visitor') {
+          setVisitorDisplayMode(intent.mode);
+          setShowVisitorDiagnostics(true);
+          setAdsAutoSuppressed(true);
+        } else if (intent?.type === 'published') {
+          setAdsAutoSuppressed(true);
         } else if (intent?.type === 'home') {
           setAdsAutoSuppressed(true);
         }
@@ -1042,18 +1514,27 @@ function App() {
   // A short foreground rescan is the portable fallback: a newly inserted
   // pendrive begins playback without the owner opening a picker.
   useEffect(() => {
-    if (!appAuthenticated || !playbackIntentReady || adsActive || adsAutoSuppressed || !FilePickerModule?.scanAdsFolder) return undefined;
+    if (!appAuthenticated || !playbackIntentReady || (adsActive && adsPlaylist.length > 0) || adsAutoSuppressed || !FilePickerModule?.scanAdsFolder) return undefined;
     let cancelled = false;
     const scan = async () => {
+      if (adsScanBusyRef.current) return;
+      const modeEpoch = playbackModeEpochRef.current;
+      adsScanBusyRef.current = true;
       try {
         const files = await FilePickerModule.scanAdsFolder();
-        if (!cancelled && files?.length) await startAdsRef.current?.(files);
+        const activeMode = lastPlaybackIntentRef.current?.type;
+        if (!cancelled && modeEpoch === playbackModeEpochRef.current && (!activeMode || activeMode === 'ads') && files?.length) {
+          await startAdsRef.current?.(files, modeEpoch);
+        } else if (!cancelled && modeEpoch === playbackModeEpochRef.current && activeMode === 'ads' && !files?.length) {
+          showEmptyAdsScreen();
+        }
       } catch (_) { /* Pendrive/Ads folder not present yet. */ }
+      finally { adsScanBusyRef.current = false; }
     };
     scan();
     const interval = setInterval(scan, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [adsActive, adsAutoSuppressed, appAuthenticated, playbackIntentReady, stopAds]);
+  }, [adsActive, adsAutoSuppressed, adsPlaylist, appAuthenticated, playbackIntentReady, stopAds]);
 
   // Immediate USB mount/unmount signal from Android. The 2-second settle time
   // lets slower TV firmware finish mounting before we ask for the Ads files;
@@ -1212,7 +1693,9 @@ function App() {
     }
   };
 
-  const startAds = async (items) => {
+  const startAds = async (items, modeEpoch = playbackModeEpochRef.current) => {
+    const currentIntentType = lastPlaybackIntentRef.current?.type;
+    if (modeEpoch !== playbackModeEpochRef.current || (currentIntentType && currentIntentType !== 'ads')) return;
     const source = Array.from(items || []);
     if (!source.length) throw new Error('No image, video, or PDF files found in Ads folder.');
     const restore = restoreAdsStateRef.current;
@@ -1240,20 +1723,27 @@ function App() {
   };
   startAdsRef.current = startAds;
 
-  const scanUsbAds = async () => {
+  const scanUsbAds = async (requestedEpoch = playbackModeEpochRef.current) => {
     if (!FilePickerModule?.scanAdsFolder) throw new Error('USB Ads scanner is unavailable in this build.');
+    if (requestedEpoch !== playbackModeEpochRef.current) return;
     if (adsScanBusyRef.current) return;
+    const modeEpoch = requestedEpoch;
+    const requestedMode = lastPlaybackIntentRef.current?.type;
+    if (requestedMode && requestedMode !== 'ads') return;
     adsScanBusyRef.current = true;
     try {
       const files = await FilePickerModule.scanAdsFolder();
-      await startAds(files);
+      const activeMode = lastPlaybackIntentRef.current?.type;
+      if (modeEpoch === playbackModeEpochRef.current && (!activeMode || activeMode === 'ads')) await startAds(files, modeEpoch);
     } finally {
       adsScanBusyRef.current = false;
     }
   };
 
   const showEmptyAdsScreen = () => {
-    setAdsAutoSuppressed(true);
+    // Keep the lightweight rescan loop alive while this empty Ads screen is
+    // shown, so a delayed USB mount can still start playback automatically.
+    setAdsAutoSuppressed(false);
     setCleanMode(false);
     setPdfUri(null);
     setPageImage(null);
@@ -1265,24 +1755,34 @@ function App() {
     setAdsActive(true);
   };
 
-  const scanAdsWithFallback = async () => {
+  const scanAdsWithFallback = async (requestedEpoch = playbackModeEpochRef.current) => {
+    const modeEpoch = requestedEpoch;
     try {
-      await scanUsbAds();
+      await scanUsbAds(modeEpoch);
     } catch (_) {
       // Show the in-app instructions after a granted scan finds no usable Ads.
-      showEmptyAdsScreen();
+      const activeMode = lastPlaybackIntentRef.current?.type;
+      if (modeEpoch === playbackModeEpochRef.current && (!activeMode || activeMode === 'ads')) showEmptyAdsScreen();
     }
   };
   scanAdsAfterAccessRef.current = scanAdsWithFallback;
 
   const chooseUsbAdsFolder = async () => {
     if (!FilePickerModule?.hasUsbAdsAccess) throw new Error('USB Ads storage access is unavailable in this build.');
+    // Remember Ads before USB access checks or enumeration so a reboot during
+    // either step retries this mode instead of falling back to the old screen.
+    const adsIntent = { type: 'ads', index: 0, rotation: adsRotation };
+    const transition = beginPlaybackModeTransition(adsIntent);
+    const modeEpoch = await commitPlaybackIntent(adsIntent, transition);
+    if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+    setAdsAutoSuppressed(false);
     const allowed = await FilePickerModule.hasUsbAdsAccess();
+    if (modeEpoch !== playbackModeEpochRef.current) return;
     if (!allowed) {
       await openAdsAccessSettings();
       return;
     }
-    await scanAdsWithFallback();
+    await scanAdsWithFallback(modeEpoch);
   };
 
   const nextAd = async () => {
@@ -1340,45 +1840,75 @@ function App() {
       // TV viewer. Unlock the TV UI before applying its command so a PDF loaded
       // from CMS is immediately visible instead of remaining behind login.
       setAppAuthenticated(true);
-      if (type === 'screenStop') {
-        setShowVisitorDiagnostics(false);
-        setPublishedScreen(null);
-        await CmsServerModule?.clearPublishedScreen?.();
+      const enterAdsMode = async () => {
+        // Persist the selected mode before clearing the previous screen or
+        // waiting on slow USB enumeration.
+        const adsIntent = { type: 'ads', index: 0, rotation: adsRotation };
+        const transition = beginPlaybackModeTransition(adsIntent);
+        const modeEpoch = await commitPlaybackIntent(adsIntent, transition);
+        if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
         setAdsAutoSuppressed(false);
-        savePlaybackIntent({ type: 'home' });
-      } else if (type === 'screenClearAndAds') {
         setShowVisitorDiagnostics(false);
         setPublishedScreen(null);
         await CmsServerModule?.clearPublishedScreen?.();
+        if (modeEpoch !== playbackModeEpochRef.current) return;
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
         await stopAds(false);
-        setAdsAutoSuppressed(false);
-        savePlaybackIntent({ type: 'home' });
-        await scanUsbAds();
-      } else if (type === 'publishScreen') {
+        if (modeEpoch !== playbackModeEpochRef.current) return;
+        await scanAdsWithFallback(modeEpoch);
+      };
+      if (type === 'screenStop') {
+        const homeIntent = { type: 'home' };
+        const transition = beginPlaybackModeTransition(homeIntent);
+        const modeEpoch = await commitPlaybackIntent(homeIntent, transition);
+        if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
         setShowVisitorDiagnostics(false);
+        setPublishedScreen(null);
+        await CmsServerModule?.clearPublishedScreen?.();
+        if (modeEpoch !== playbackModeEpochRef.current) return;
+        await stopAds(false);
+        if (modeEpoch !== playbackModeEpochRef.current) return;
+        setAdsAutoSuppressed(true);
+      } else if (type === 'screenClearAndAds') {
+        await enterAdsMode();
+      } else if (type === 'publishScreen') {
         const config = data.config;
         if (!config || config.version !== 1 || !Array.isArray(config.sections) || config.sections.length < 1 || config.sections.length > 4) throw new Error('Screen layout must have 1 to 4 sections.');
         if (![0, 90, 180, 270].includes(Number(config.screenRotation) || 0)) throw new Error('Screen rotation must be 0°, 90°, 180°, or 270°.');
+        const visitorSections = config.sections.filter((section) => ['faceScan', 'avatarWelcome'].includes(section?.type));
+        if (visitorSections.length > 1) throw new Error('Use only one Face Scan or Avatar Welcome section because the TV has one visitor camera session.');
         config.sections.forEach((section) => {
-          if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty'].includes(section.type)) throw new Error('A section has an unsupported content type.');
+          if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty', 'faceScan', 'avatarWelcome'].includes(section.type)) throw new Error('A section has an unsupported content type.');
           ['x', 'y', 'width', 'height'].forEach((key) => { if (!Number.isFinite(Number(section[key])) || Number(section[key]) < 0 || Number(section[key]) > 100) throw new Error('Section positions and sizes must be between 0 and 100 percent.'); });
-          if (Number(section.width) < 1 || Number(section.height) < 1) throw new Error('Every section must be at least 1% wide and high.');
+          if (Number(section.width) < 1 || Number(section.height) < 1 || Number(section.x) + Number(section.width) > 100.001 || Number(section.y) + Number(section.height) > 100.001) throw new Error('Every section must be at least 1% wide and high and fit inside the screen.');
           if (['web', 'youtube'].includes(section.type) && !/^https?:\/\//i.test(section.url || '')) throw new Error('Web and YouTube sections need a valid HTTP or HTTPS URL.');
           if (section.type === 'media' && (!Array.isArray(section.items) || !section.items.length || section.items.length > 100 || section.items.some((item) => !item || !['image', 'video'].includes(item.type) || !/^file:\/\/\/storage\/emulated\/0\//i.test(item.url || '')))) throw new Error('Upload one to 100 image or video files for each media section.');
         });
         const nextScreen = { ...config, revision: String(config.revision || Date.now()) };
         if (!CmsServerModule?.savePublishedScreen) throw new Error('TV screen storage is unavailable in this app version.');
-        await CmsServerModule.savePublishedScreen(JSON.stringify(nextScreen));
+        const publishedIntent = { type: 'published', revision: nextScreen.revision };
+        const transition = beginPlaybackModeTransition(publishedIntent);
+        try {
+          await CmsServerModule.savePublishedScreen(JSON.stringify(nextScreen));
+          if (transition.epoch !== playbackModeEpochRef.current) return;
+          const modeEpoch = await commitPlaybackIntent(publishedIntent, transition);
+          if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+        } catch (error) {
+          cancelPlaybackModeTransition(transition);
+          throw error;
+        }
+        setShowVisitorDiagnostics(false);
         setPublishedScreen(nextScreen);
         setSectionMediaIndexes({});
         setSectionVideoCycles({});
         setWebPlayback(null);
+        CmsServerModule?.clearSavedWebPlayback?.();
+        setAdsAutoSuppressed(true);
         await stopAds(false);
+        if (transition.epoch !== playbackModeEpochRef.current) return;
         await PDFRendererModule?.closeDocument?.().catch(() => {});
         setPdfUri(null); setPageImage(null); setCleanMode(false);
-        savePlaybackIntent({ type: 'home' });
       } else if (type === 'screenRotate') {
         if (!publishedScreen) throw new Error('Publish a screen layout before rotating its sections.');
         const requestedRotation = Number(data.rotation);
@@ -1444,62 +1974,78 @@ function App() {
       } else if (type === 'livePreviewStop') {
         await CmsServerModule?.stopTvLivePreview?.(data.sessionId);
       } else if (type === 'webPlay') {
-        setShowVisitorDiagnostics(false);
         if (cmsScreenSessionId) throw new Error('Stop PC screen sharing before starting web playback.');
         if (!['web', 'youtube'].includes(data.kind) || !data.url) throw new Error('The CMS sent an invalid web playback link.');
         const webRotation = adsActive || !pdfUri ? adsRotation : rotation;
-        if (adsActive) await stopAds(false);
+        const playback = { kind: data.kind, url: data.url, videoId: data.videoId || '', rotation: webRotation };
+        const webIntent = { type: 'web', ...playback };
+        const transition = beginPlaybackModeTransition(webIntent);
+        const modeEpoch = await commitPlaybackIntent(webIntent, transition);
+        if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+        setShowVisitorDiagnostics(false);
+        setPublishedScreen(null);
+        await CmsServerModule?.clearPublishedScreen?.();
+        if (modeEpoch !== playbackModeEpochRef.current) return;
         await PDFRendererModule?.closeDocument?.().catch(() => {});
         setPdfUri(null); setPageImage(null); setPage(0); setPageCount(0); setCleanMode(false);
         setAdsAutoSuppressed(true);
-        const playback = { kind: data.kind, url: data.url, videoId: data.videoId || '', rotation: webRotation };
         CmsServerModule?.saveWebPlayback?.(playback.kind, playback.url, playback.videoId, playback.rotation);
-        savePlaybackIntent({ type: 'web', ...playback });
+        await stopAds(false);
+        if (modeEpoch !== playbackModeEpochRef.current) return;
         setWebPlayback(playback);
       } else if (type === 'webClose') {
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
-        markHomePlayback();
+        await markHomePlayback();
       } else if (type === 'uploadAds' && data.uri) {
-        setShowVisitorDiagnostics(false);
         // Rescan after every CMS upload. The scanner maintains the intended
         // source priority: pendrive Ads, public TV Ads, then CMS-saved Ads.
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        await scanUsbAds();
+        await enterAdsMode();
       } else if (type === 'close') {
         setShowVisitorDiagnostics(false);
-        closeViewer();
+        await markHomePlayback();
+        closeViewer(false);
       } else if (type === 'faceWelcomeConfig') {
         if (!VisitorDiagnosticsModule?.saveWelcomeConfig) throw new Error('Welcome greeting configuration is unavailable in this app version.');
         await VisitorDiagnosticsModule.saveWelcomeConfig(
           String(data.message || ''), String(data.language || ''), String(data.cameraFacing || 'back'),
           String(data.wallTitle || DEFAULT_WELCOME_WALL.wallTitle), String(data.wallSubtitle || DEFAULT_WELCOME_WALL.wallSubtitle),
-          String(data.wallTextColor || DEFAULT_WELCOME_WALL.wallTextColor), String(data.cornerFrameStyle || DEFAULT_WELCOME_WALL.cornerFrameStyle),
-          String(data.cornerFrameColor || DEFAULT_WELCOME_WALL.cornerFrameColor), String(data.logoBase64 || '')
+          String(data.wallTextColor || DEFAULT_WELCOME_WALL.wallTextColor), String(data.logoBase64 || ''),
+          String(data.avatarMode || 'welcome'), String(data.faqJson || '[]'),
+          String(data.wallHeaderBackgroundColor || DEFAULT_WELCOME_WALL.wallHeaderBackgroundColor),
+          String(data.wallHeaderTextColor || DEFAULT_WELCOME_WALL.wallHeaderTextColor),
+          Math.max(18, Math.min(100, Math.floor(Number(data.wallHeaderFontSize) || DEFAULT_WELCOME_WALL.wallHeaderFontSize))),
+          String(data.avatarScreenBackgroundColor || DEFAULT_WELCOME_WALL.avatarScreenBackgroundColor),
+          Math.max(18, Math.min(100, Math.floor(Number(data.welcomeMessageFontSize) || DEFAULT_WELCOME_WALL.welcomeMessageFontSize)))
         );
-      } else if (type === 'faceDetectionStart') {
+      } else if (type === 'faceDetectionStart' || type === 'avatarWelcomeStart') {
+        const visitorMode = type === 'avatarWelcomeStart' ? 'avatar' : 'camera';
+        // Commit mode selection before dismantling the current mode, so a
+        // reboot during the transition restores the requested visitor screen.
+        const visitorIntent = { type: 'visitor', mode: visitorMode };
+        const transition = beginPlaybackModeTransition(visitorIntent);
+        const modeEpoch = await commitPlaybackIntent(visitorIntent, transition);
+        if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+        setVisitorDisplayMode(visitorMode);
         setVisitorRunKey((current) => current + 1);
         setPublishedScreen(null);
         await CmsServerModule?.clearPublishedScreen?.();
+        if (modeEpoch !== playbackModeEpochRef.current) return;
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
-        if (adsActive) await stopAds(true);
-        else { setAdsAutoSuppressed(true); markHomePlayback(); }
-        closeViewer();
+        await stopAds(false);
+        if (modeEpoch !== playbackModeEpochRef.current) return;
+        closeViewer(false);
+        setAdsAutoSuppressed(true);
         setShowVisitorDiagnostics(true);
       } else if (type === 'adsMode') {
-        setShowVisitorDiagnostics(false);
+        await enterAdsMode();
       } else if (type === 'adsScan') {
-        setShowVisitorDiagnostics(false);
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        await scanUsbAds();
+        await enterAdsMode();
       } else if (type === 'adsStart') {
-        setShowVisitorDiagnostics(false);
-        setWebPlayback(null); CmsServerModule?.clearSavedWebPlayback?.();
-        await scanUsbAds();
+        await enterAdsMode();
       } else if (type === 'adsStop') {
-        setShowVisitorDiagnostics(false);
-        await stopAds();
+        if (adsActive || lastPlaybackIntentRef.current?.type === 'ads') await stopAds();
       } else if (type === 'adsNext') {
         if (!adsActive) throw new Error('USB Ads mode is not playing.');
         await nextAd();
@@ -1513,9 +2059,16 @@ function App() {
         setAdsSeconds(Math.max(1, Math.min(3600, Math.floor(Number(data.seconds)) || 10)));
       } else if (type === 'clearAds') {
         if (!FilePickerModule?.clearCmsAds) throw new Error('TV Ads storage is unavailable in this build.');
+        let modeEpoch = null;
+        if (lastPlaybackIntentRef.current?.type === 'ads') {
+          const homeIntent = { type: 'home' };
+          const transition = beginPlaybackModeTransition(homeIntent);
+          modeEpoch = await commitPlaybackIntent(homeIntent, transition);
+          if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+        }
         await FilePickerModule.clearCmsAds();
+        if (modeEpoch != null && modeEpoch !== playbackModeEpochRef.current) return;
         await stopAds(false);
-        if (lastPlaybackIntentRef.current?.type === 'ads') markHomePlayback();
       } else if (type === 'reloadApp') {
         // Reload the app by restarting the activity
         CmsServerModule?.reloadApp?.();
@@ -1785,7 +2338,7 @@ function App() {
   }
 
   if (showVisitorDiagnostics) {
-    return <VisitorWelcomeScreen key={visitorRunKey} />;
+    return <VisitorWelcomeScreen key={visitorRunKey} displayMode={visitorDisplayMode} />;
   }
 
   if (publishedScreen) {
@@ -1837,6 +2390,7 @@ function App() {
           else if (section.type === 'image' || (section.type === 'media' && currentMedia?.type === 'image')) content = <Image source={{ uri: currentMedia?.url || section.url }} style={styles.publishedMedia} resizeMode={section.fit || 'stretch'} />;
           else if (section.type === 'video' || (section.type === 'media' && currentMedia?.type === 'video')) content = <AdsVideoView ref={(view) => { if (view) sectionVideoViewsRef.current.set(section.id, view); else sectionVideoViewsRef.current.delete(section.id); }} key={`${publishedScreen.revision}-${section.id}-${mediaIndex}-${sectionVideoCycles[section.id] || 0}`} style={styles.publishedMedia} source={currentMedia?.url || section.url} muted={section.muted !== false} onAdComplete={() => { if (items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} onAdError={(event) => { recordPlaybackError(`Screen section ${section.id}`, event?.nativeEvent?.message || 'Video playback failed.'); if (section.type === 'media' && items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); else setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} />;
           else if (section.type === 'share' && cmsScreenSessionId) content = <ScreenShareReceiver sessionId={cmsScreenSessionId} style={styles.publishedMedia} />;
+          else if (section.type === 'faceScan' || section.type === 'avatarWelcome') content = <VisitorWelcomeScreen key={`${section.id}-${section.type}`} displayMode={section.type === 'avatarWelcome' ? 'avatar' : 'camera'} embedded />;
           return <View key={section.id || section.index} style={box}><View style={[sectionContentStyle, sectionRotation ? { transform: [{ rotate: `${sectionRotation}deg` }] } : null]}>{content}</View></View>;
         })}
         <ScreenTicker ticker={ticker} width={screenWidth} />
@@ -1954,8 +2508,10 @@ function App() {
           <TouchableOpacity
             accessible={true}
             accessibilityLabel="Start Ads scan"
+            accessibilityRole="button"
             hasTVPreferredFocus={homeFocused === 'ads'}
             focusable={true}
+            hitSlop={8}
             style={[styles.button, styles.adsStartButton, homeFocused === 'ads' && styles.buttonFocused, { paddingVertical: Math.max(12, Math.min(screenHeight * 0.026, 22)), paddingHorizontal: Math.max(30, Math.min(screenWidth * 0.055, 52)) }, isLandscape && styles.buttonLandscape]}
             onFocus={() => setHomeFocused('ads')}
             onPress={() => { setShowVisitorDiagnostics(false); chooseUsbAdsFolder().catch((error) => Alert.alert('USB Ads', error.message || 'Could not read USB Ads folder.')); }}>
@@ -1964,13 +2520,37 @@ function App() {
           <TouchableOpacity
             accessible
             accessibilityLabel="Start Face Detection mode"
+            accessibilityRole="button"
             hasTVPreferredFocus={homeFocused === 'visitor-check'}
             focusable
+            hitSlop={8}
             style={[styles.diagHomeButton, homeFocused === 'visitor-check' && styles.buttonFocused]}
             onFocus={() => setHomeFocused('visitor-check')}
-            onPress={() => setShowVisitorDiagnostics(true)}>
+            onPress={async () => {
+              try {
+                const modeEpoch = await commitPlaybackIntent({ type: 'visitor', mode: 'camera' });
+                if (modeEpoch == null || modeEpoch !== playbackModeEpochRef.current) return;
+                setVisitorDisplayMode('camera');
+                setVisitorRunKey((current) => current + 1);
+                setShowVisitorDiagnostics(true);
+                setAdsAutoSuppressed(true);
+              } catch (error) {
+                Alert.alert('Face Scan', error?.message || 'Could not save Face Scan as the active TV mode.');
+              }
+            }}>
             <Text style={styles.diagHomeButtonText}>Face Detection</Text>
           </TouchableOpacity>
+          {bootLaunchPermission !== true ? (
+            <TouchableOpacity
+              accessible
+              accessibilityLabel="Allow this app to launch when the TV starts"
+              focusable
+              style={[styles.diagHomeButton, styles.bootLaunchButton, homeFocused === 'boot-launch' && styles.buttonFocused]}
+              onFocus={() => setHomeFocused('boot-launch')}
+              onPress={openBootLaunchSettings}>
+              <Text style={styles.diagHomeButtonText}>Allow TV boot launch</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
     </View>
@@ -2016,7 +2596,7 @@ const styles = StyleSheet.create({
   loginTitle: { color: '#fff', textAlign: 'center', fontSize: 36, fontWeight: '800', marginBottom: 14 },
   loginSubtitle: { color: '#C4D0E2', fontSize: 19, textAlign: 'center', marginBottom: 24 },
   loginInput: { backgroundColor: '#0C111A', color: '#fff', fontSize: 24, borderRadius: 10, borderWidth: 2, borderColor: '#566B89', paddingHorizontal: 18, paddingVertical: 14, textAlign: 'center' },
-  loginButton: { backgroundColor: '#0D6EFD', borderRadius: 10, borderWidth: 3, borderColor: '#31527B', paddingVertical: 15, alignItems: 'center', marginTop: 18 },
+  loginButton: { minHeight: 52, justifyContent: 'center', backgroundColor: '#0D6EFD', borderRadius: 10, borderWidth: 3, borderColor: '#31527B', paddingVertical: 15, alignItems: 'center', marginTop: 18 },
   loginButtonFocused: { borderColor: '#FFFFFF', elevation: 12 },
   loginQrBlock: { alignItems: 'center', marginBottom: 18 },
   loginQr: { width: 132, height: 132, backgroundColor: '#fff', borderRadius: 5, marginBottom: 7 },
@@ -2039,32 +2619,57 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 24, color: '#E0E8F5', marginBottom: 16, textAlign: 'center', fontWeight: '500' },
   subtitleLandscape: { fontSize: 28, marginBottom: 14 },
   homeQrBlockLandscape: { marginBottom: 0 },
-  button: { backgroundColor: '#2196F3', paddingVertical: 20, paddingHorizontal: 40, borderRadius: 12, borderWidth: 3, borderColor: 'transparent' },
+  button: { minHeight: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2196F3', paddingVertical: 20, paddingHorizontal: 40, borderRadius: 12, borderWidth: 3, borderColor: 'transparent' },
   buttonLandscape: { paddingVertical: 25, paddingHorizontal: 50, minWidth: 200 },
   buttonFocused: { borderColor: '#FFD600', backgroundColor: '#0D6EFD', elevation: 12, transform: [{ scale: 1.08 }] },
   buttonText: { color: '#fff', fontSize: 24, fontWeight: 'bold' },
   adsStartButton: { marginTop: 18, backgroundColor: '#087B70', borderRadius: 13, borderColor: 'rgba(125,255,226,0.35)', elevation: 8 },
-  diagHomeButton: { marginTop: 13, borderRadius: 11, borderWidth: 2, borderColor: 'rgba(132,177,230,0.36)', backgroundColor: 'rgba(18,36,61,0.94)', paddingVertical: 12, paddingHorizontal: 18 },
+  diagHomeButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 13, borderRadius: 11, borderWidth: 2, borderColor: 'rgba(132,177,230,0.36)', backgroundColor: 'rgba(18,36,61,0.94)', paddingVertical: 12, paddingHorizontal: 18 },
+  bootLaunchButton: { borderColor: 'rgba(255,214,0,0.62)', backgroundColor: 'rgba(46,39,19,0.96)' },
   diagHomeButtonText: { color: '#D9E8FA', fontSize: 15, fontWeight: '700', textAlign: 'center' },
   visitorStage: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
-  visitorBrandRow: { position: 'absolute', top: '4%', alignSelf: 'center', maxWidth: '82%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
-  visitorLogoCircle: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, overflow: 'hidden', backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  visitorBrandRow: { position: 'absolute', top: 0, left: 0, right: 0, width: '100%', minHeight: 42, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 0, backgroundColor: '#142238' },
+  visitorLogoCircle: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: 'rgba(255,255,255,0.58)', overflow: 'hidden', backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   visitorLogoImage: { width: '100%', height: '100%' },
-  visitorBrandText: { color: '#D9FFF9', fontSize: 20, letterSpacing: 2.1, fontWeight: '800', textAlign: 'center' },
-  visitorCornerTopLeft: { position: 'absolute', left: '3%', top: '3%', width: 48, height: 48, borderLeftWidth: 3, borderTopWidth: 3, borderColor: '#73F7E1', borderTopLeftRadius: 14 },
-  visitorCornerTopRight: { position: 'absolute', right: '3%', top: '3%', width: 48, height: 48, borderRightWidth: 3, borderTopWidth: 3, borderColor: '#C4A7FF', borderTopRightRadius: 14 },
-  visitorCornerBottomLeft: { position: 'absolute', left: '3%', bottom: '3%', width: 48, height: 48, borderLeftWidth: 3, borderBottomWidth: 3, borderColor: '#FFD36A', borderBottomLeftRadius: 14 },
-  visitorCornerBottomRight: { position: 'absolute', right: '3%', bottom: '3%', width: 48, height: 48, borderRightWidth: 3, borderBottomWidth: 3, borderColor: '#73F7E1', borderBottomRightRadius: 14 },
-  visitorFullFrame: { position: 'absolute', left: '3%', right: '3%', top: '3%', bottom: '3%', borderWidth: 3, borderRadius: 30 },
-  visitorCornerInnerTopLeft: { position: 'absolute', left: '5.5%', top: '5.5%', width: 28, height: 28, borderLeftWidth: 1, borderTopWidth: 1, borderTopLeftRadius: 8 },
-  visitorCornerInnerTopRight: { position: 'absolute', right: '5.5%', top: '5.5%', width: 28, height: 28, borderRightWidth: 1, borderTopWidth: 1, borderTopRightRadius: 8 },
-  visitorCornerInnerBottomLeft: { position: 'absolute', left: '5.5%', bottom: '5.5%', width: 28, height: 28, borderLeftWidth: 1, borderBottomWidth: 1, borderBottomLeftRadius: 8 },
-  visitorCornerInnerBottomRight: { position: 'absolute', right: '5.5%', bottom: '5.5%', width: 28, height: 28, borderRightWidth: 1, borderBottomWidth: 1, borderBottomRightRadius: 8 },
+  visitorBrandText: { color: '#FFFFFF', fontSize: 28, letterSpacing: 1.4, fontWeight: '800', textAlign: 'left', flex: 1, minWidth: 0 },
   visitorSparkle: { position: 'absolute', fontWeight: '900' },
-  visitorWelcomePanel: { position: 'absolute', left: '6%', right: '6%', bottom: '7%', minHeight: 135, paddingHorizontal: 12, paddingVertical: 12, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
-  visitorWelcomeEyebrow: { color: '#73F7E1', fontSize: 17, letterSpacing: 3, fontWeight: '800', textAlign: 'center', marginBottom: 7 },
-  visitorWelcomeText: { color: '#fff', fontSize: 58, lineHeight: 68, fontWeight: '900', textAlign: 'center' },
+  visitorWelcomePanel: { position: 'absolute', left: '5%', right: '6%', bottom: '7%', minHeight: 135, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: 'rgba(5,16,30,0.84)', borderWidth: 1, borderColor: 'rgba(115,247,225,0.62)', borderRadius: 16, justifyContent: 'center', alignItems: 'center', shadowColor: '#73F7E1', shadowOpacity: 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 8 },
+  visitorWelcomeEyebrow: { color: '#73F7E1', fontSize: 15, letterSpacing: 2.4, fontWeight: '800', textAlign: 'center', marginBottom: 7 },
+  visitorWelcomeText: { color: '#fff', fontSize: 52, lineHeight: 62, fontWeight: '800', textAlign: 'center' },
   visitorWelcomeHashtag: { color: '#D7D9EE', fontSize: 18, fontWeight: '600', letterSpacing: 1, textAlign: 'center', marginTop: 8 },
+  visitorQnaPanel: { position: 'absolute', zIndex: 20, right: '3%', bottom: '7%', minHeight: 0, padding: 0, borderRadius: 0, backgroundColor: 'transparent', alignItems: 'flex-end', justifyContent: 'center', overflow: 'visible' },
+  visitorQnaFullscreen: { left: 0, top: 0, right: 0, bottom: 0, width: '100%', minHeight: 0, paddingHorizontal: '5%', paddingTop: '4%', paddingBottom: '3%', borderRadius: 0, backgroundColor: 'rgba(3,9,20,0.97)', alignItems: 'stretch', justifyContent: 'flex-start', overflow: 'hidden', zIndex: 50, elevation: 50 },
+  visitorQnaHeader: { width: '100%', maxWidth: 1400, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 20, paddingBottom: 15, borderBottomWidth: 1, borderBottomColor: 'rgba(115,247,225,0.35)' },
+  visitorQnaHeaderCopy: { flex: 1, minWidth: 0 },
+  visitorQnaTitle: { color: '#F4F8FF', fontSize: 27, fontWeight: '800' },
+  visitorQnaSubtitle: { color: '#9DB0CA', fontSize: 14, marginTop: 4 },
+  visitorQnaCloseButton: { width: 50, height: 50, borderRadius: 25, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  visitorQnaCloseText: { color: '#fff', fontSize: 30, lineHeight: 34, fontWeight: '500' },
+  visitorAnswerText: { width: '100%', color: '#FFD36A', fontSize: 18, lineHeight: 24, fontWeight: '700', textAlign: 'left', marginBottom: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: 'rgba(78,57,10,0.78)' },
+  visitorFaqList: { width: '100%', flexGrow: 0, flexShrink: 1, alignSelf: 'stretch', marginBottom: 6, borderRadius: 9, backgroundColor: 'rgba(4,12,23,0.76)' },
+  visitorFaqFullscreenList: { flex: 1, flexGrow: 1, minHeight: 0, width: '100%', marginTop: 14, marginBottom: 12, paddingHorizontal: 2, backgroundColor: 'transparent' },
+  visitorFaqListContent: { padding: 5, gap: 5 },
+  visitorFaqRow: { width: '100%', padding: 10, borderWidth: 1, borderColor: 'rgba(115,247,225,0.35)', borderRadius: 9, backgroundColor: 'rgba(22,39,56,0.94)' },
+  visitorFaqFullscreenRow: { maxWidth: 1400, alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 16, borderRadius: 12, backgroundColor: 'rgba(16,31,49,0.94)' },
+  visitorFaqNumber: { color: '#73F7E1', fontSize: 11, fontWeight: '800', marginBottom: 3 },
+  visitorFaqQuestion: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  visitorFaqFullscreenQuestion: { fontSize: 21, lineHeight: 29, fontWeight: '700' },
+  visitorFaqEmpty: { color: '#D8E4F2', fontSize: 13, padding: 12, textAlign: 'center' },
+  visitorChatTranscript: { flex: 1, width: '100%', maxWidth: 1200, alignSelf: 'center' },
+  visitorChatTranscriptContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: '3%', paddingVertical: 18, gap: 18 },
+  visitorChatQuestion: { maxWidth: '84%', alignSelf: 'flex-end', padding: 18, borderWidth: 1, borderColor: 'rgba(115,247,225,0.48)', borderRadius: 16, backgroundColor: 'rgba(18,48,61,0.92)' },
+  visitorChatAnswer: { maxWidth: '92%', alignSelf: 'flex-start', padding: 18, borderLeftWidth: 4, borderLeftColor: '#FFD36A', borderRadius: 16, backgroundColor: 'rgba(57,43,15,0.92)' },
+  visitorChatLabel: { color: '#73F7E1', fontSize: 13, fontWeight: '800', letterSpacing: 1.2, marginBottom: 6 },
+  visitorChatQuestionText: { color: '#fff', fontSize: 24, lineHeight: 31, fontWeight: '700' },
+  visitorChatAnswerText: { color: '#FFE39A', fontSize: 30, lineHeight: 39, fontWeight: '700' },
+  visitorVoiceButton: { minHeight: 40, minWidth: 100, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(115,247,225,0.55)', borderRadius: 8, backgroundColor: 'rgba(16,48,57,0.9)', paddingHorizontal: 12, paddingVertical: 7, marginBottom: 6 },
+  visitorVoiceButtonText: { color: '#C8FFF4', fontSize: 12, fontWeight: '800' },
+  visitorVoiceFullscreenButton: { minHeight: 52, minWidth: 220, alignSelf: 'center', marginTop: 8, marginBottom: 4, borderRadius: 12, paddingHorizontal: 20 },
+  visitorAskButton: { width: 80, height: 80, minWidth: 80, minHeight: 80, alignItems: 'center', justifyContent: 'center', gap: 3, borderWidth: 1, borderColor: '#73F7E1', borderRadius: 40, backgroundColor: 'rgba(5,19,31,0.72)', paddingHorizontal: 4, paddingVertical: 4 },
+  visitorAskIconBubble: { position: 'relative', width: 25, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#FFFFFF', borderRadius: 7 },
+  visitorAskIconText: { color: '#FFFFFF', fontSize: 17, lineHeight: 18, fontWeight: '900', textAlign: 'center' },
+  visitorAskIconTail: { position: 'absolute', left: 5, bottom: -4, width: 7, height: 7, borderLeftWidth: 1.5, borderBottomWidth: 1.5, borderColor: '#FFFFFF', backgroundColor: 'rgba(5,19,31,0.72)', transform: [{ rotate: '-45deg' }] },
+  visitorAskButtonText: { color: '#fff', fontSize: 13, lineHeight: 15, fontWeight: '800', textAlign: 'center' },
   visitorErrorPanel: { position: 'absolute', left: '8%', right: '8%', bottom: '5%', padding: 14, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.72)' },
   visitorErrorText: { color: '#fff', fontSize: 20, textAlign: 'center' },
   diagScreen: { flex: 1, backgroundColor: '#071024', paddingHorizontal: '5%', paddingTop: '3%', paddingBottom: 14 },
@@ -2072,7 +2677,7 @@ const styles = StyleSheet.create({
   diagEyebrow: { color: '#61BFFF', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
   diagTitle: { color: '#F4F8FF', fontWeight: '800', marginTop: 4 },
   diagSubtitle: { color: '#9DB0CA', fontSize: 14, marginTop: 3 },
-  diagClose: { backgroundColor: '#152844', borderWidth: 2, borderColor: '#385477', borderRadius: 10, paddingHorizontal: 21, paddingVertical: 12 },
+  diagClose: { minHeight: 44, justifyContent: 'center', backgroundColor: '#152844', borderWidth: 2, borderColor: '#385477', borderRadius: 10, paddingHorizontal: 21, paddingVertical: 12 },
   diagCloseText: { color: '#F2F7FF', fontWeight: '700', fontSize: 16 },
   diagBody: { alignSelf: 'center', width: '100%', maxWidth: 1400, gap: 14, paddingBottom: 18 },
   diagColumn: { gap: 14 },
@@ -2090,9 +2695,9 @@ const styles = StyleSheet.create({
   diagDetail: { color: '#9DB0CA', fontSize: 12, lineHeight: 17 },
   diagCamera: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: 'rgba(140,174,213,0.13)' },
   diagButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  diagButton: { backgroundColor: '#087B70', borderColor: '#37C5AD', borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, alignSelf: 'flex-start' },
+  diagButton: { minHeight: 48, justifyContent: 'center', backgroundColor: '#087B70', borderColor: '#37C5AD', borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, alignSelf: 'flex-start' },
   diagStopButton: { backgroundColor: '#7E3342', borderColor: '#D66B7A', borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, alignSelf: 'flex-start' },
-  diagSmallButton: { backgroundColor: '#1D4168', borderColor: '#4779AD', borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
+  diagSmallButton: { minHeight: 44, justifyContent: 'center', backgroundColor: '#1D4168', borderColor: '#4779AD', borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
   diagButtonText: { color: '#F5FAFF', fontSize: 12, fontWeight: '800' },
   diagFootnote: { color: '#778CA8', fontSize: 11 },
   diagNotice: { borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,198,82,0.35)', backgroundColor: 'rgba(53,43,20,0.45)', padding: 14, gap: 7 },
@@ -2108,7 +2713,7 @@ const styles = StyleSheet.create({
   emptyAdsTitle: { color: '#fff', fontSize: 42, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
   emptyAdsText: { color: '#ccc', fontSize: 22, marginBottom: 25, textAlign: 'center' },
   emptyAdsBullet: { color: '#ddd', fontSize: 20, marginBottom: 12, lineHeight: 28 },
-  emptyAdsButton: { backgroundColor: '#0D6EFD', paddingVertical: 18, paddingHorizontal: 40, borderRadius: 12, borderWidth: 3, borderColor: '#FFD600', marginTop: 30 },
+  emptyAdsButton: { minHeight: 52, justifyContent: 'center', backgroundColor: '#0D6EFD', paddingVertical: 18, paddingHorizontal: 40, borderRadius: 12, borderWidth: 3, borderColor: '#FFD600', marginTop: 30 },
   emptyAdsButtonText: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
   adsStage: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   adsMedia: { width: '100%', height: '100%' },

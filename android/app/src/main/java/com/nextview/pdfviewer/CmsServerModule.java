@@ -38,6 +38,7 @@ import java.net.NetworkInterface;
 import java.security.SecureRandom;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -73,6 +74,7 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     private static final String PLAYBACK_ERRORS_KEY = "playback_error_log";
     private static final String LAST_PLAYBACK_INTENT_KEY = "last_playback_intent";
     private static final String PUBLISHED_SCREEN_KEY = "published_screen_v1";
+    private static final long UNUSED_UPLOAD_RETENTION_MS = 24L * 60 * 60 * 1000;
     private final ReactApplicationContext reactContext;
     private ScreenPreviewCapture screenPreviewCapture;
     private volatile String screenPreviewSessionId;
@@ -104,6 +106,8 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             server.setAuthHandler(authHandler());
             server.setDeviceProvider(this::deviceSnapshot);
             server.setCmsCertificateProvider(this::loadCmsCaCertificate);
+            pruneUnreferencedLibraryUploads(new File(reactContext.getFilesDir(), "cms-uploads"));
+            server.pruneStaleUploadWorkspaces();
             startSecureServer(new File(reactContext.getFilesDir(), "cms-uploads"));
             updateHttpCmsCertificate();
             startDeviceDiscovery();
@@ -112,9 +116,11 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
         try {
             File uploadDirectory = new File(reactContext.getFilesDir(), "cms-uploads");
             if (!uploadDirectory.exists()) uploadDirectory.mkdirs();
+            pruneUnreferencedLibraryUploads(uploadDirectory);
             server = new CmsHttpServer(reactContext, PORT, uploadDirectory, authHandler(),
                     this::queueCommand, this::deviceSnapshot, null, false);
             server.setCmsCertificateProvider(this::loadCmsCaCertificate);
+            server.pruneStaleUploadWorkspaces();
             server.start(5000, false);
             startSecureServer(uploadDirectory);
             updateHttpCmsCertificate();
@@ -479,21 +485,77 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
-    public void saveLastPlaybackIntent(String rawIntent) {
-        if (rawIntent == null || rawIntent.length() > 4096) return;
+    public void saveLastPlaybackIntent(String rawIntent, Promise promise) {
+        if (rawIntent == null || rawIntent.length() > 4096) {
+            promise.reject("PLAYBACK_INTENT_INVALID", "Playback mode data is missing or too large.");
+            return;
+        }
         try {
             JSONObject intent = new JSONObject(rawIntent);
             String type = intent.optString("type", "");
-            if (!("web".equals(type) || "pdf".equals(type) || "ads".equals(type) || "home".equals(type))) return;
-            reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                    .putString(LAST_PLAYBACK_INTENT_KEY, intent.toString()).apply();
-        } catch (Exception ignored) { }
+            if (!("web".equals(type) || "pdf".equals(type) || "ads".equals(type) || "home".equals(type)
+                    || "published".equals(type) || "visitor".equals(type))) {
+                promise.reject("PLAYBACK_INTENT_INVALID", "Playback mode is not supported.");
+                return;
+            }
+            if ("visitor".equals(type)) {
+                String mode = intent.optString("mode", "");
+                if (!("camera".equals(mode) || "avatar".equals(mode))) {
+                    promise.reject("PLAYBACK_INTENT_INVALID", "Visitor mode must be Face Scan or Avatar Welcome.");
+                    return;
+                }
+            }
+            android.content.SharedPreferences preferences = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            JSONObject previous = null;
+            try {
+                String previousRaw = preferences.getString(LAST_PLAYBACK_INTENT_KEY, null);
+                if (previousRaw != null) previous = new JSONObject(previousRaw);
+            } catch (Exception ignored) { }
+            boolean modeChanged = previous == null
+                    || !type.equals(previous.optString("type", ""))
+                    || ("visitor".equals(type) && !intent.optString("mode", "").equals(previous.optString("mode", "")));
+            android.content.SharedPreferences.Editor editor = preferences.edit().putString(LAST_PLAYBACK_INTENT_KEY, intent.toString());
+            // Commit actual mode changes before acknowledging the CMS command.
+            // Repeated page/ad position updates stay asynchronous to avoid UI stalls.
+            if (modeChanged) {
+                if (!editor.commit()) {
+                    promise.reject("PLAYBACK_INTENT_SAVE", "TV could not save the active playback mode.");
+                    return;
+                }
+                pruneUnreferencedLibraryUploads(new File(reactContext.getFilesDir(), "cms-uploads"));
+            } else editor.apply();
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("PLAYBACK_INTENT_SAVE", "TV could not save the active playback mode.", error);
+        }
     }
 
     @ReactMethod
     public void getLastPlaybackIntent(Promise promise) {
         promise.resolve(reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(LAST_PLAYBACK_INTENT_KEY, null));
+    }
+
+    @ReactMethod
+    public void hasOverlayPermission(Promise promise) {
+        promise.resolve(android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M
+                || android.provider.Settings.canDrawOverlays(reactContext));
+    }
+
+    @ReactMethod
+    public void openOverlayPermissionSettings(Promise promise) {
+        try {
+            Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+            // Android 11+ ignores the package URI and opens the complete list.
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                settings.setData(Uri.parse("package:" + reactContext.getPackageName()));
+            }
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            reactContext.startActivity(settings);
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("OVERLAY_SETTINGS_OPEN_FAILED", "Android could not open Display over other apps settings.", error);
+        }
     }
 
     @ReactMethod
@@ -506,7 +568,10 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             // must not leave the previous screen revision as the active one.
             boolean committed = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(PUBLISHED_SCREEN_KEY, config.toString()).commit();
-            if (committed) promise.resolve(true); else promise.reject("SCREEN_CONFIG_SAVE", "Could not save the published screen on TV.");
+            if (committed) {
+                pruneUnreferencedLibraryUploads(new File(reactContext.getFilesDir(), "cms-uploads"));
+                promise.resolve(true);
+            } else promise.reject("SCREEN_CONFIG_SAVE", "Could not save the published screen on TV.");
         } catch (Exception error) { promise.reject("SCREEN_CONFIG_INVALID", error.getMessage(), error); }
     }
 
@@ -520,7 +585,10 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
     public void clearPublishedScreen(Promise promise) {
         boolean cleared = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .remove(PUBLISHED_SCREEN_KEY).commit();
-        if (cleared) promise.resolve(true); else promise.reject("SCREEN_CONFIG_CLEAR", "Could not clear the published screen.");
+        if (cleared) {
+            pruneUnreferencedLibraryUploads(new File(reactContext.getFilesDir(), "cms-uploads"));
+            promise.resolve(true);
+        } else promise.reject("SCREEN_CONFIG_CLEAR", "Could not clear the published screen.");
     }
 
     @ReactMethod
@@ -706,7 +774,62 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             }
             reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit().putString(PLAYLIST_KEY, saved.toString()).apply();
+            pruneUnreferencedLibraryUploads(new File(reactContext.getFilesDir(), "cms-uploads"));
         } catch (Exception ignored) { }
+    }
+
+    /** Delete only aged app-private uploads no longer referenced by saved playback data. */
+    private synchronized void pruneUnreferencedLibraryUploads(File uploadDirectory) {
+        try {
+            File root = uploadDirectory.getCanonicalFile();
+            if (!root.isDirectory()) return;
+            android.content.SharedPreferences preferences = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            Set<String> retainedPaths = new HashSet<>();
+            String[] keys = { PLAYLIST_KEY, LAST_PLAYBACK_INTENT_KEY, PUBLISHED_SCREEN_KEY };
+            for (String key : keys) {
+                String raw = preferences.getString(key, null);
+                if (raw == null || raw.trim().isEmpty()) continue;
+                Object parsed = new org.json.JSONTokener(raw).nextValue();
+                collectReferencedUploadFiles(parsed, root, retainedPaths);
+            }
+
+            long cutoff = System.currentTimeMillis() - UNUSED_UPLOAD_RETENTION_MS;
+            File[] files = root.listFiles();
+            if (files == null) return;
+            String rootPath = root.getPath();
+            for (File file : files) {
+                if (!file.isFile() || file.lastModified() <= 0 || file.lastModified() >= cutoff) continue;
+                File canonical = file.getCanonicalFile();
+                if (!rootPath.equals(canonical.getParent())) continue;
+                if (retainedPaths.contains(canonical.getPath())) continue;
+                if (!canonical.delete()) android.util.Log.w("CmsServerModule", "Could not remove unused aged CMS upload: " + canonical.getName());
+            }
+        } catch (Exception error) {
+            // If stored references cannot be read safely, preserve files rather than risk deleting active content.
+            android.util.Log.w("CmsServerModule", "Skipped unused CMS upload cleanup because saved references could not be checked", error);
+        }
+    }
+
+    private void collectReferencedUploadFiles(Object value, File uploadRoot, Set<String> retainedPaths) throws IOException {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) collectReferencedUploadFiles(object.opt(keys.next()), uploadRoot, retainedPaths);
+            return;
+        }
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int index = 0; index < array.length(); index++) collectReferencedUploadFiles(array.opt(index), uploadRoot, retainedPaths);
+            return;
+        }
+        if (!(value instanceof String)) return;
+        Uri uri;
+        try { uri = Uri.parse((String) value); }
+        catch (Exception ignored) { return; }
+        if (!"file".equals(uri.getScheme()) || uri.getPath() == null) return;
+        File referenced = new File(uri.getPath()).getCanonicalFile();
+        String rootPath = uploadRoot.getPath();
+        if (referenced.getPath().startsWith(rootPath + File.separator)) retainedPaths.add(referenced.getPath());
     }
 
     @ReactMethod
