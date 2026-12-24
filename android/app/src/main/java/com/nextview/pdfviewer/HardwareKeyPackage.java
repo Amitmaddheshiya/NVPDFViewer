@@ -26,6 +26,7 @@ public class HardwareKeyPackage implements ReactPackage {
         List<ViewManager> managers = new ArrayList<>();
         managers.add(new VisitorCameraPreviewViewManager());
         managers.add(new VisitorAvatarViewManager());
+        managers.add(new VisitorCelebrationViewManager());
         return managers;
     }
 }

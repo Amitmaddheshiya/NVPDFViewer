@@ -2,7 +2,7 @@
  * NV PDF Viewer - Android TV
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
@@ -13,6 +13,7 @@ import {
   Image,
   Linking,
   NativeModules,
+  PanResponder,
   PermissionsAndroid,
   ScrollView,
   StyleSheet,
@@ -32,6 +33,7 @@ const ScreenShareReceiver = requireNativeComponent('ScreenShareReceiver');
 const CmsWebPlayback = requireNativeComponent('CmsWebPlayback');
 const VisitorCameraPreview = requireNativeComponent('VisitorCameraPreview');
 const VisitorAvatarView = requireNativeComponent('VisitorAvatarView');
+const VisitorCelebrationView = requireNativeComponent('VisitorCelebrationView');
 const fileNameFromUri = (uri) => decodeURIComponent(uri.split('/').pop() || 'PDF document');
 const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   left: `${(index * 37 + 11) % 100}%`,
@@ -39,21 +41,6 @@ const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   size: index % 11 === 0 ? 3 : index % 4 === 0 ? 2 : 1,
   glow: index % 9 === 0,
 }));
-const WELCOME_SPARKLES = Array.from({ length: 56 }, (_, index) => {
-  const burst = Math.floor(index / 14);
-  const ray = index % 14;
-  const angle = (Math.PI * 2 * ray) / 14;
-  const distance = 60 + ((ray * 23 + burst * 13) % 68);
-  const origins = [{ x: 16, y: 42 }, { x: 38, y: 25 }, { x: 63, y: 40 }, { x: 84, y: 27 }];
-  return {
-    left: `${origins[burst].x}%`, top: `${origins[burst].y}%`,
-    dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance + 24,
-    burst, ray,
-    glyph: ray % 4 === 0 ? '✦' : '•',
-    size: ray % 4 === 0 ? 24 : 13,
-    color: ['#73F7E1', '#FFD36A', '#C4A7FF', '#FF82B4', '#FFFFFF'][ray % 5],
-  };
-});
 const DEFAULT_WELCOME_WALL = {
   wallTitle: 'NEXTVIEW · WELCOME WALL',
   wallSubtitle: 'Capture this moment · #NextViewWelcome',
@@ -64,13 +51,15 @@ const DEFAULT_WELCOME_WALL = {
   welcomeMessageFontSize: 52,
   avatarScreenBackgroundColor: '#0B1020',
   wallLogoUri: null,
+  welcomeCardStyle: 'birthday',
+  welcomeImageUri: null,
 };
 
 function readWelcomeWallConfig(value) {
   const config = { ...DEFAULT_WELCOME_WALL };
   Object.keys(config).forEach((key) => {
     if (typeof value?.[key] === 'string') config[key] = value[key];
-    else if (key === 'wallLogoUri' && value?.wallLogoUri === null) config[key] = null;
+    else if (['wallLogoUri', 'welcomeImageUri'].includes(key) && value?.[key] === null) config[key] = null;
   });
   const fontSize = Number(value?.wallHeaderFontSize);
   if (Number.isInteger(fontSize) && fontSize >= 18 && fontSize <= 100) config.wallHeaderFontSize = fontSize;
@@ -113,6 +102,42 @@ const HOME_STARS = Array.from({ length: 68 }, (_, index) => ({
   size: index % 11 === 0 ? 5 : index % 3 === 0 ? 3 : 2,
   glow: index % 9 === 0,
 }));
+
+const WELCOME_IMAGE_RING_DOTS = Array.from({ length: 30 }, (_, index) => index);
+
+function WelcomeImageRing({ imageUri, imageSize, uiScale, colors }) {
+  const outerRotation = useRef(new Animated.Value(0)).current;
+  const innerRotation = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const outerAnimation = Animated.loop(Animated.timing(outerRotation, { toValue: 1, duration: 15000, easing: Easing.linear, useNativeDriver: true }));
+    const innerAnimation = Animated.loop(Animated.timing(innerRotation, { toValue: 1, duration: 10500, easing: Easing.linear, useNativeDriver: true }));
+    outerAnimation.start();
+    innerAnimation.start();
+    return () => {
+      outerAnimation.stop();
+      innerAnimation.stop();
+    };
+  }, [innerRotation, outerRotation]);
+
+  const ringSize = imageSize + 38 * uiScale;
+  const dotSize = Math.max(3, 5 * uiScale);
+  const outerRadius = (ringSize - dotSize) / 2;
+  const innerRadius = imageSize / 2 + 8 * uiScale;
+  const outerSpin = outerRotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const innerSpin = innerRotation.interpolate({ inputRange: [0, 1], outputRange: ['360deg', '0deg'] });
+  const renderDots = (radius, color) => WELCOME_IMAGE_RING_DOTS.map((index) => {
+    const angle = (index / WELCOME_IMAGE_RING_DOTS.length) * Math.PI * 2;
+    return <View key={`${color}-${index}`} style={{ position: 'absolute', left: ringSize / 2 + Math.cos(angle) * radius - dotSize / 2, top: ringSize / 2 + Math.sin(angle) * radius - dotSize / 2, width: dotSize, height: dotSize, borderRadius: dotSize / 2, backgroundColor: color }} />;
+  });
+
+  return (
+    <View style={{ width: ringSize, height: ringSize, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View pointerEvents="none" style={[styles.visitorWelcomeImageRing, { width: ringSize, height: ringSize, transform: [{ rotate: outerSpin }] }]}>{renderDots(outerRadius, colors[0])}</Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.visitorWelcomeImageRing, { width: ringSize, height: ringSize, transform: [{ rotate: innerSpin }] }]}>{renderDots(innerRadius, colors[1])}</Animated.View>
+      <Image accessibilityLabel="Welcome card image" source={{ uri: imageUri }} resizeMode="cover" style={[styles.visitorWelcomeImage, { width: imageSize, height: imageSize, borderRadius: imageSize / 2, borderWidth: Math.max(2, 2 * uiScale) }]} />
+    </View>
+  );
+}
 
 function HomeStarfield({ width, height }) {
   return (
@@ -547,7 +572,7 @@ function VisitorDiagnosticsScreen({ onClose, width, height, autoStart = true }) 
     if (!message || message.length > 180) { setError('Welcome message must contain 1 to 180 characters.'); return; }
     if (!['hi-IN', 'en-IN'].includes(welcomeLanguageDraft)) { setError('Select Hindi or English for the welcome voice.'); return; }
     setBusy('welcome-save'); setError('');
-    try { await call('saveWelcomeConfig', message, welcomeLanguageDraft); }
+    try { await call('saveVisitorGreeting', message, welcomeLanguageDraft); }
     catch (e) { setError(e?.message || 'Could not save the welcome greeting.'); }
     finally { setBusy(''); }
   };
@@ -605,6 +630,8 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [embeddedSize, setEmbeddedSize] = useState({ width: 0, height: 0 });
   const [headerMeasuredHeight, setHeaderMeasuredHeight] = useState(0);
+  const [welcomePanelMeasuredHeight, setWelcomePanelMeasuredHeight] = useState(0);
+  const stageSizeRef = useRef({ width: windowWidth, height: windowHeight });
   const width = embedded && embeddedSize.width > 0 ? embeddedSize.width : windowWidth;
   const height = embedded && embeddedSize.height > 0 ? embeddedSize.height : windowHeight;
   const uiScale = Math.min(1, width / 960, height / 540);
@@ -615,6 +642,19 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
   const cameraFacingRef = useRef('back');
   const faqListRef = useRef([]);
   const [wallConfig, setWallConfig] = useState(DEFAULT_WELCOME_WALL);
+  const [welcomeLayout, setWelcomeLayout] = useState({ x: null, y: null, scale: 1 });
+  const welcomeLayoutRef = useRef(welcomeLayout);
+  welcomeLayoutRef.current = welcomeLayout;
+  const welcomeGestureRef = useRef(null);
+  const [navbarLayout, setNavbarLayout] = useState({ x: null, y: null, scale: 1 });
+  const navbarLayoutRef = useRef(navbarLayout);
+  navbarLayoutRef.current = navbarLayout;
+  const navbarGestureRef = useRef(null);
+  const [askLayout, setAskLayout] = useState({ x: null, y: null });
+  const askLayoutRef = useRef(askLayout);
+  askLayoutRef.current = askLayout;
+  const askGestureRef = useRef(null);
+  const askButtonActivationRef = useRef(null);
   const [faqList, setFaqList] = useState([]);
   const [faqLoading, setFaqLoading] = useState(false);
   const [gestureCount, setGestureCount] = useState(0);
@@ -636,8 +676,6 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
   const lastQuestionButtonActivationRef = useRef(0);
   const [error, setError] = useState('');
   const welcomeScale = useRef(new Animated.Value(0.9)).current;
-  const sparkleMotion = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
-  const sparkleOpacity = useRef(WELCOME_SPARKLES.map(() => new Animated.Value(0))).current;
   faqListRef.current = faqList;
   const stopQuestionSession = useCallback(async () => {
     questionSessionActiveRef.current = false;
@@ -726,46 +764,21 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
     welcomeScale.setValue(0.94);
     const entrance = Animated.spring(welcomeScale, { toValue: 1, friction: 6, tension: 75, useNativeDriver: true });
     entrance.start();
-    sparkleMotion.forEach((motion) => motion.setValue(0));
-    sparkleOpacity.forEach((opacity) => opacity.setValue(0));
-    const sparkleAnimations = sparkleMotion.map((motion, index) => Animated.loop(Animated.sequence([
-      Animated.delay(WELCOME_SPARKLES[index].burst * 420 + WELCOME_SPARKLES[index].ray * 14),
-      Animated.parallel([
-        Animated.timing(motion, { toValue: 1, duration: 760, useNativeDriver: true }),
-        Animated.sequence([
-          Animated.timing(sparkleOpacity[index], { toValue: 1, duration: 55, useNativeDriver: true }),
-          Animated.delay(90),
-          Animated.timing(sparkleOpacity[index], { toValue: 0, duration: 610, useNativeDriver: true }),
-        ]),
-      ]),
-      Animated.delay(620),
-      Animated.parallel([
-        Animated.timing(motion, { toValue: 0, duration: 1, useNativeDriver: true }),
-        Animated.timing(sparkleOpacity[index], { toValue: 0, duration: 1, useNativeDriver: true }),
-      ]),
-    ])));
-    sparkleAnimations.forEach((animation) => animation.start());
     return () => {
       entrance.stop();
-      sparkleAnimations.forEach((animation) => animation.stop());
     };
-  }, [showWelcome, sparkleMotion, sparkleOpacity, welcomeScale]);
+  }, [showWelcome, welcomeScale]);
   useEffect(() => {
     let cancelled = false;
-    let welcomeTimer = null;
     let selectedCameraId = '';
     let cameraStartInFlight = false;
     const presence = DeviceEventEmitter.addListener('visitorPresence', (event) => {
       const arrived = event?.state === 'present';
-      if (welcomeTimer) clearTimeout(welcomeTimer);
+      setShowWelcome(arrived);
       if (arrived) {
-        setShowWelcome(true);
         setGestureCount((count) => count + 1);
         setQuestionAnswer('');
-        welcomeTimer = setTimeout(() => setShowWelcome(false), 6500);
         VisitorDiagnosticsModule?.speakOfflineWelcome?.(messageRef.current, languageRef.current).catch(() => {});
-      } else {
-        setShowWelcome(false);
       }
     });
     const status = DeviceEventEmitter.addListener('visitorDetectionStatus', (event) => {
@@ -781,7 +794,7 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
         faqListRef.current = parsed;
         setFaqList(parsed);
       }
-      setWallConfig(readWelcomeWallConfig(value));
+      setWallConfig((current) => readWelcomeWallConfig({ ...current, ...value }));
     });
     const recognition = DeviceEventEmitter.addListener('visitorSpeechRecognition', (event) => {
       if (event?.state === 'speech_started') {
@@ -865,6 +878,35 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
         if (!cancelled) setFaqList(savedFaqs);
         if (!cancelled) setFaqLoading(false);
         if (!cancelled) setWallConfig(readWelcomeWallConfig(saved));
+        try {
+          const savedLayout = await VisitorDiagnosticsModule?.getVisitorLayout?.();
+          if (!cancelled && savedLayout?.welcomeSaved) {
+            const nextLayout = {
+              x: Math.max(0, Math.min(1, Number(savedLayout.welcomeX) || 0)),
+              y: Math.max(0, Math.min(1, Number(savedLayout.welcomeY) || 0)),
+              scale: Math.max(0.5, Math.min(2, Number(savedLayout.welcomeScale) || 1)),
+            };
+            welcomeLayoutRef.current = nextLayout;
+            setWelcomeLayout(nextLayout);
+          }
+          if (!cancelled && savedLayout?.navbarSaved) {
+            const nextLayout = {
+              x: Math.max(0, Math.min(1, Number(savedLayout.navbarX) || 0)),
+              y: Math.max(0, Math.min(1, Number(savedLayout.navbarY) || 0)),
+              scale: Math.max(0.5, Math.min(1.4, Number(savedLayout.navbarScale) || 1)),
+            };
+            navbarLayoutRef.current = nextLayout;
+            setNavbarLayout(nextLayout);
+          }
+          if (!cancelled && savedLayout?.askSaved) {
+            const nextLayout = {
+              x: Math.max(0, Math.min(1, Number(savedLayout.askX) || 0)),
+              y: Math.max(0, Math.min(1, Number(savedLayout.askY) || 0)),
+            };
+            askLayoutRef.current = nextLayout;
+            setAskLayout(nextLayout);
+          }
+        } catch (_) {}
         if (cancelled) return;
         let allowed = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
         if (!allowed) {
@@ -888,7 +930,6 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
     return () => {
       cancelled = true; presence.remove(); status.remove(); config.remove(); recognition.remove(); speech.remove();
       appStateSubscription.remove();
-      if (welcomeTimer) clearTimeout(welcomeTimer);
       questionSessionActiveRef.current = false;
       if (questionIdleTimerRef.current) clearTimeout(questionIdleTimerRef.current);
       if (questionRestartTimerRef.current) clearTimeout(questionRestartTimerRef.current);
@@ -976,9 +1017,10 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
     lastQuestionButtonActivationRef.current = now;
     toggleQuestionPanel();
   };
+  askButtonActivationRef.current = activateQuestionButton;
   const responsiveHeaderFontSize = Math.max(10 * uiScale, wallConfig.wallHeaderFontSize * uiScale);
   const headerVerticalPadding = Math.max(5 * uiScale, responsiveHeaderFontSize * 0.1);
-  const headerLogoSize = Math.min(84 * uiScale, Math.max(32 * uiScale, responsiveHeaderFontSize * 0.85));
+  const headerLogoSize = responsiveHeaderFontSize * 1.12;
   const headerHorizontalPadding = Math.max(8 * uiScale, responsiveHeaderFontSize * 0.1);
   const headerGap = Math.max(4 * uiScale, responsiveHeaderFontSize * 0.1);
   const headerHeight = Math.max(42 * uiScale, responsiveHeaderFontSize * 1.2 + headerVerticalPadding * 2, (wallConfig.wallLogoUri ? headerLogoSize : 0) + headerVerticalPadding * 2);
@@ -988,35 +1030,335 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
   const avatarWidth = Math.min(avatarHeight * 0.554, width * 0.72);
   const avatarTop = avatarOnly ? preferredAvatarTop : Math.min(preferredAvatarTop, Math.max(0, height - avatarHeight));
   const avatarRight = avatarOnly && width > height ? width * 0.08 : avatarOnly ? (width - avatarWidth) / 2 : width * 0.03;
-  const welcomePanelRight = height > width ? '43%' : avatarOnly ? '38%' : '37%';
   const welcomePanelWidth = width * (height > width ? 0.52 : avatarOnly ? 0.59 : 0.58);
   const responsiveWelcomeFontSize = Math.max(10 * uiScale, wallConfig.welcomeMessageFontSize * uiScale);
   const welcomePanelPaddingHorizontal = Math.max(14 * uiScale, responsiveWelcomeFontSize * 0.27);
   const welcomePanelPaddingVertical = Math.max(12 * uiScale, responsiveWelcomeFontSize * 0.2);
   const welcomePanelMinHeight = Math.max(135 * uiScale, responsiveWelcomeFontSize * 2.6);
+  const welcomePanelHeight = Math.max(welcomePanelMinHeight, welcomePanelMeasuredHeight);
+  const welcomePanelRightPx = width * (height > width ? 0.43 : avatarOnly ? 0.38 : 0.37);
+  const welcomePanelBottomPx = embedded ? 4 * uiScale : height * 0.07;
+  const defaultWelcomeLeft = Math.max(0, width - welcomePanelRightPx - welcomePanelWidth);
+  const defaultWelcomeTop = Math.max(0, height - welcomePanelBottomPx - welcomePanelHeight);
+  const maximumLayoutScale = Math.max(0.5, Math.min(2, width / Math.max(1, welcomePanelWidth), height / Math.max(1, welcomePanelHeight)));
+  const layoutScale = Math.max(0.5, Math.min(maximumLayoutScale, Number(welcomeLayout.scale) || 1));
+  const welcomeCenterX = welcomeLayout.x == null ? defaultWelcomeLeft + welcomePanelWidth / 2 : Number(welcomeLayout.x) * width;
+  const welcomeCenterY = welcomeLayout.y == null ? defaultWelcomeTop + welcomePanelHeight / 2 : Number(welcomeLayout.y) * height;
+  const clampedWelcomeCenterX = Math.max(welcomePanelWidth * layoutScale / 2, Math.min(width - welcomePanelWidth * layoutScale / 2, welcomeCenterX));
+  const clampedWelcomeCenterY = Math.max(welcomePanelHeight * layoutScale / 2, Math.min(height - welcomePanelHeight * layoutScale / 2, welcomeCenterY));
+  const navbarScale = Math.max(0.5, Math.min(1.4, Number(navbarLayout.scale) || 1));
+  const navbarVisibleWidth = width * Math.min(1, navbarScale);
+  const navbarViewWidth = width / Math.max(1, navbarScale);
+  const navbarVisibleHeight = headerHeight * navbarScale;
+  const rawNavbarCenterX = navbarLayout.x == null ? width / 2 : Number(navbarLayout.x) * width;
+  const rawNavbarCenterY = navbarLayout.y == null ? headerHeight / 2 : Number(navbarLayout.y) * height;
+  const navbarCenterX = Math.max(navbarVisibleWidth / 2, Math.min(width - navbarVisibleWidth / 2, rawNavbarCenterX));
+  const navbarCenterY = Math.max(navbarVisibleHeight / 2, Math.min(height - navbarVisibleHeight / 2, rawNavbarCenterY));
   const welcomeEyebrowFontSize = Math.max(10, responsiveWelcomeFontSize * 0.28);
   const welcomeCaptionFontSize = Math.max(10, Math.min(24, responsiveWelcomeFontSize * 0.34));
-  const qnaWidth = Math.min(Math.max(width * (embedded ? 0.48 : 0.22), embedded ? 132 * uiScale : 200), embedded ? Math.max(132 * uiScale, width * 0.48) : 360);
-  const handleStageLayout = embedded ? (event) => {
+  const welcomeCardTheme = wallConfig.welcomeCardStyle === 'success'
+    ? { backgroundColor: 'rgba(8,57,53,0.96)', borderColor: '#81E6C4', shadowColor: '#45D6AC', decoration: '🏆  ✨  🎊  ⭐  🎉  ✨  🏆' }
+    : wallConfig.welcomeCardStyle === 'birthday'
+      ? { backgroundColor: 'rgba(72,20,63,0.96)', borderColor: '#FFD36A', shadowColor: '#FF73B7', decoration: '🎂  ✨  🎈  🎉  🎈  ✨  🎂' }
+      : { backgroundColor: 'rgba(5,16,30,0.84)', borderColor: 'rgba(115,247,225,0.62)', shadowColor: '#73F7E1', decoration: '' };
+  const welcomeRingColors = wallConfig.welcomeCardStyle === 'success'
+    ? ['#81E6C4', '#FFD36A']
+    : wallConfig.welcomeCardStyle === 'birthday'
+      ? ['#FF73B7', '#FFD36A']
+      : ['#73F7E1', '#9B8CFF'];
+  const welcomeImageSize = Math.max(52 * uiScale, Math.min(height * 0.22, 184 * uiScale, welcomePanelWidth * 0.54));
+  const askButtonSize = embedded ? Math.max(42, 80 * uiScale) : 80;
+  const welcomeVisible = avatarOnly || showWelcome;
+  const askRightPx = embedded ? 4 * uiScale : width * 0.03;
+  const askBottomPx = embedded ? 4 * uiScale : height * 0.07;
+  const defaultAskCenterX = width - askRightPx - askButtonSize / 2;
+  const defaultAskCenterY = height - askBottomPx - askButtonSize / 2;
+  const askCenterX = Math.max(askButtonSize / 2, Math.min(width - askButtonSize / 2, askLayout.x == null ? defaultAskCenterX : Number(askLayout.x) * width));
+  const askCenterY = Math.max(askButtonSize / 2, Math.min(height - askButtonSize / 2, askLayout.y == null ? defaultAskCenterY : Number(askLayout.y) * height));
+  const savedCameraUnavailable = /^The saved .+ camera is unavailable\./i.test(error);
+  const visitorErrorFontSize = savedCameraUnavailable
+    ? Math.max(8, Math.min(10, 10 * uiScale))
+    : Math.max(18 * uiScale, Math.min(56 * uiScale, width * 0.04));
+  const persistWelcomeLayout = useCallback(async (layout) => {
+    if (!VisitorDiagnosticsModule?.saveVisitorWelcomeLayout || layout?.x == null || layout?.y == null) return;
+    try { await VisitorDiagnosticsModule.saveVisitorWelcomeLayout(layout.x, layout.y, layout.scale); }
+    catch (saveError) { setError(saveError?.message || 'Could not save the welcome layout on this TV.'); }
+  }, []);
+  const persistNavbarLayout = useCallback(async (layout) => {
+    if (!VisitorDiagnosticsModule?.saveVisitorNavbarLayout || layout?.x == null || layout?.y == null) return;
+    try { await VisitorDiagnosticsModule.saveVisitorNavbarLayout(layout.x, layout.y, layout.scale); }
+    catch (saveError) { setError(saveError?.message || 'Could not save the navbar layout on this TV.'); }
+  }, []);
+  const persistAskLayout = useCallback(async (layout) => {
+    if (!VisitorDiagnosticsModule?.saveVisitorAskLayout || layout?.x == null || layout?.y == null) return;
+    try { await VisitorDiagnosticsModule.saveVisitorAskLayout(layout.x, layout.y); }
+    catch (saveError) { setError(saveError?.message || 'Could not save the Ask button position on this TV.'); }
+  }, []);
+  const askButtonResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponderCapture: (event) => event.nativeEvent.touches == null || event.nativeEvent.touches.length === 1,
+    onMoveShouldSetPanResponder: () => false,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (event) => {
+      const point = event.nativeEvent.touches?.[0] || event.nativeEvent;
+      const current = askLayoutRef.current;
+      const startCenterX = Math.max(askButtonSize / 2, Math.min(width - askButtonSize / 2, current.x == null ? defaultAskCenterX : Number(current.x) * width));
+      const startCenterY = Math.max(askButtonSize / 2, Math.min(height - askButtonSize / 2, current.y == null ? defaultAskCenterY : Number(current.y) * height));
+      askGestureRef.current = {
+        startedAt: Date.now(), startPageX: Number(point.pageX) || 0, startPageY: Number(point.pageY) || 0,
+        startCenterX, startCenterY, dragging: false, moved: false, multiTouch: false,
+      };
+    },
+    onPanResponderMove: (event, gestureState) => {
+      const gesture = askGestureRef.current;
+      if (!gesture) return;
+      const touches = event.nativeEvent.touches || [];
+      if (touches.length > 1) { gesture.multiTouch = true; gesture.moved = true; return; }
+      const deltaX = Number(gestureState.dx) || 0;
+      const deltaY = Number(gestureState.dy) || 0;
+      if (Math.hypot(deltaX, deltaY) > 10) gesture.moved = true;
+      if (Date.now() - gesture.startedAt < 450 || !gesture.moved) return;
+      gesture.dragging = true;
+      const centerX = Math.max(askButtonSize / 2, Math.min(width - askButtonSize / 2, gesture.startCenterX + deltaX));
+      const centerY = Math.max(askButtonSize / 2, Math.min(height - askButtonSize / 2, gesture.startCenterY + deltaY));
+      const next = { x: centerX / width, y: centerY / height };
+      askLayoutRef.current = next;
+      setAskLayout(next);
+    },
+    onPanResponderRelease: () => {
+      const gesture = askGestureRef.current;
+      askGestureRef.current = null;
+      if (gesture?.dragging) persistAskLayout(askLayoutRef.current);
+      else if (gesture && !gesture.moved && !gesture.multiTouch) askButtonActivationRef.current?.();
+    },
+    onPanResponderTerminate: () => {
+      const gesture = askGestureRef.current;
+      askGestureRef.current = null;
+      if (gesture?.dragging) persistAskLayout(askLayoutRef.current);
+    },
+  }), [askButtonSize, defaultAskCenterX, defaultAskCenterY, height, persistAskLayout, width]);
+  const navbarResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (event) => {
+      const point = event.nativeEvent.touches?.[0] || event.nativeEvent;
+      const current = navbarLayoutRef.current;
+      const scale = Math.max(0.5, Math.min(1.4, Number(current.scale) || 1));
+      const visibleWidth = width * Math.min(1, scale);
+      const visibleHeight = headerHeight * scale;
+      const rawCenterX = current.x == null ? width / 2 : Number(current.x) * width;
+      const rawCenterY = current.y == null ? headerHeight / 2 : Number(current.y) * height;
+      const startCenterX = Math.max(visibleWidth / 2, Math.min(width - visibleWidth / 2, rawCenterX));
+      const startCenterY = Math.max(visibleHeight / 2, Math.min(height - visibleHeight / 2, rawCenterY));
+      navbarGestureRef.current = {
+        startedAt: Date.now(), mode: 'pending',
+        startPageX: Number(point.pageX) || 0, startPageY: Number(point.pageY) || 0,
+        startCenterX, startCenterY, startScale: scale, pinchStartDistance: 0,
+      };
+    },
+    onPanResponderMove: (event) => {
+      const gesture = navbarGestureRef.current;
+      if (!gesture) return;
+      const touches = event.nativeEvent.touches || [];
+      const stageWidth = Math.max(1, stageSizeRef.current.width || width);
+      const stageHeight = Math.max(1, stageSizeRef.current.height || height);
+      if (touches.length >= 2) {
+        const first = touches[0];
+        const second = touches[1];
+        const distance = Math.hypot((Number(first.pageX) || 0) - (Number(second.pageX) || 0), (Number(first.pageY) || 0) - (Number(second.pageY) || 0));
+        if (gesture.mode !== 'resize') {
+          gesture.mode = 'resize';
+          gesture.pinchStartDistance = Math.max(1, distance);
+          gesture.startScale = Math.max(0.5, Math.min(1.4, Number(navbarLayoutRef.current.scale) || 1));
+          const current = navbarLayoutRef.current;
+          const visibleWidth = stageWidth * Math.min(1, gesture.startScale);
+          const visibleHeight = headerHeight * gesture.startScale;
+          const currentX = current.x == null ? stageWidth / 2 : Number(current.x) * stageWidth;
+          const currentY = current.y == null ? headerHeight / 2 : Number(current.y) * stageHeight;
+          gesture.startCenterX = Math.max(visibleWidth / 2, Math.min(stageWidth - visibleWidth / 2, currentX));
+          gesture.startCenterY = Math.max(visibleHeight / 2, Math.min(stageHeight - visibleHeight / 2, currentY));
+        }
+        const scale = Math.max(0.5, Math.min(1.4, gesture.startScale * distance / gesture.pinchStartDistance));
+        const visibleWidth = stageWidth * Math.min(1, scale);
+        const visibleHeight = headerHeight * scale;
+        const centerX = Math.max(visibleWidth / 2, Math.min(stageWidth - visibleWidth / 2, gesture.startCenterX));
+        const centerY = Math.max(visibleHeight / 2, Math.min(stageHeight - visibleHeight / 2, gesture.startCenterY));
+        const next = { x: centerX / stageWidth, y: centerY / stageHeight, scale };
+        navbarLayoutRef.current = next;
+        setNavbarLayout(next);
+        return;
+      }
+      if (gesture.mode === 'resize' || Date.now() - gesture.startedAt < 450) return;
+      gesture.mode = 'drag';
+      const point = touches[0] || event.nativeEvent;
+      const deltaX = (Number(point.pageX) || 0) - gesture.startPageX;
+      const deltaY = (Number(point.pageY) || 0) - gesture.startPageY;
+      const visibleWidth = stageWidth * Math.min(1, gesture.startScale);
+      const visibleHeight = headerHeight * gesture.startScale;
+      const centerX = Math.max(visibleWidth / 2, Math.min(stageWidth - visibleWidth / 2, gesture.startCenterX + deltaX));
+      const centerY = Math.max(visibleHeight / 2, Math.min(stageHeight - visibleHeight / 2, gesture.startCenterY + deltaY));
+      const next = { x: centerX / stageWidth, y: centerY / stageHeight, scale: gesture.startScale };
+      navbarLayoutRef.current = next;
+      setNavbarLayout(next);
+    },
+    onPanResponderRelease: () => {
+      const gesture = navbarGestureRef.current;
+      navbarGestureRef.current = null;
+      if (gesture?.mode === 'drag' || gesture?.mode === 'resize') persistNavbarLayout(navbarLayoutRef.current);
+    },
+    onPanResponderTerminate: () => {
+      const gesture = navbarGestureRef.current;
+      navbarGestureRef.current = null;
+      if (gesture?.mode === 'drag' || gesture?.mode === 'resize') persistNavbarLayout(navbarLayoutRef.current);
+    },
+  }), [height, headerHeight, persistNavbarLayout, width]);
+  const welcomePanelResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (event) => {
+      const point = event.nativeEvent.touches?.[0] || event.nativeEvent;
+      const current = welcomeLayoutRef.current;
+      const maxScale = Math.max(0.5, Math.min(2, width / Math.max(1, welcomePanelWidth), height / Math.max(1, welcomePanelHeight)));
+      const currentScale = Math.max(0.5, Math.min(maxScale, Number(current.scale) || 1));
+      const rawCenterX = current.x == null ? defaultWelcomeLeft + welcomePanelWidth / 2 : Number(current.x) * width;
+      const rawCenterY = current.y == null ? defaultWelcomeTop + welcomePanelHeight / 2 : Number(current.y) * height;
+      const startCenterX = Math.max(welcomePanelWidth * currentScale / 2, Math.min(width - welcomePanelWidth * currentScale / 2, rawCenterX));
+      const startCenterY = Math.max(welcomePanelHeight * currentScale / 2, Math.min(height - welcomePanelHeight * currentScale / 2, rawCenterY));
+      welcomeGestureRef.current = {
+        startedAt: Date.now(), mode: 'pending',
+        startPageX: Number(point.pageX) || 0, startPageY: Number(point.pageY) || 0,
+        startCenterX, startCenterY, startScale: currentScale,
+        pinchStartDistance: 0,
+      };
+    },
+    onPanResponderMove: (event) => {
+      const gesture = welcomeGestureRef.current;
+      if (!gesture) return;
+      const touches = event.nativeEvent.touches || [];
+      const stageWidth = Math.max(1, stageSizeRef.current.width || width);
+      const stageHeight = Math.max(1, stageSizeRef.current.height || height);
+      if (touches.length >= 2) {
+        const first = touches[0];
+        const second = touches[1];
+        const distance = Math.hypot((Number(first.pageX) || 0) - (Number(second.pageX) || 0), (Number(first.pageY) || 0) - (Number(second.pageY) || 0));
+        if (gesture.mode !== 'resize') {
+          gesture.mode = 'resize';
+          gesture.pinchStartDistance = Math.max(1, distance);
+          const maximumScale = Math.max(0.5, Math.min(2, stageWidth / Math.max(1, welcomePanelWidth), stageHeight / Math.max(1, welcomePanelHeight)));
+          gesture.startScale = Math.max(0.5, Math.min(maximumScale, Number(welcomeLayoutRef.current.scale) || 1));
+          const current = welcomeLayoutRef.current;
+          gesture.startCenterX = current.x == null ? defaultWelcomeLeft + welcomePanelWidth / 2 : Number(current.x) * stageWidth;
+          gesture.startCenterY = current.y == null ? defaultWelcomeTop + welcomePanelHeight / 2 : Number(current.y) * stageHeight;
+        }
+        const maximumScale = Math.max(0.5, Math.min(2, stageWidth / Math.max(1, welcomePanelWidth), stageHeight / Math.max(1, welcomePanelHeight)));
+        const scale = Math.max(0.5, Math.min(maximumScale, gesture.startScale * distance / gesture.pinchStartDistance));
+        const centerX = Math.max(welcomePanelWidth * scale / 2, Math.min(stageWidth - welcomePanelWidth * scale / 2, gesture.startCenterX));
+        const centerY = Math.max(welcomePanelHeight * scale / 2, Math.min(stageHeight - welcomePanelHeight * scale / 2, gesture.startCenterY));
+        const next = { x: centerX / stageWidth, y: centerY / stageHeight, scale };
+        welcomeLayoutRef.current = next;
+        setWelcomeLayout(next);
+        return;
+      }
+      if (gesture.mode === 'resize' || Date.now() - gesture.startedAt < 450) return;
+      gesture.mode = 'drag';
+      const point = touches[0] || event.nativeEvent;
+      const deltaX = (Number(point.pageX) || 0) - gesture.startPageX;
+      const deltaY = (Number(point.pageY) || 0) - gesture.startPageY;
+      const scaledWidth = welcomePanelWidth * gesture.startScale;
+      const scaledHeight = welcomePanelHeight * gesture.startScale;
+      const centerX = Math.max(scaledWidth / 2, Math.min(stageWidth - scaledWidth / 2, gesture.startCenterX + deltaX));
+      const centerY = Math.max(scaledHeight / 2, Math.min(stageHeight - scaledHeight / 2, gesture.startCenterY + deltaY));
+      const next = { x: centerX / stageWidth, y: centerY / stageHeight, scale: gesture.startScale };
+      welcomeLayoutRef.current = next;
+      setWelcomeLayout(next);
+    },
+    onPanResponderRelease: () => {
+      const gesture = welcomeGestureRef.current;
+      welcomeGestureRef.current = null;
+      if (gesture?.mode === 'drag' || gesture?.mode === 'resize') persistWelcomeLayout(welcomeLayoutRef.current);
+    },
+    onPanResponderTerminate: () => {
+      const gesture = welcomeGestureRef.current;
+      welcomeGestureRef.current = null;
+      if (gesture?.mode === 'drag' || gesture?.mode === 'resize') persistWelcomeLayout(welcomeLayoutRef.current);
+    },
+  }), [defaultWelcomeLeft, defaultWelcomeTop, height, persistWelcomeLayout, welcomePanelHeight, welcomePanelWidth, width]);
+  const handleStageLayout = (event) => {
     const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
-    setEmbeddedSize((current) => Math.abs(current.width - nextWidth) > 1 || Math.abs(current.height - nextHeight) > 1 ? { width: nextWidth, height: nextHeight } : current);
-  } : undefined;
+    stageSizeRef.current = { width: nextWidth, height: nextHeight };
+    if (embedded) setEmbeddedSize((current) => Math.abs(current.width - nextWidth) > 1 || Math.abs(current.height - nextHeight) > 1 ? { width: nextWidth, height: nextHeight } : current);
+  };
   return <View onLayout={handleStageLayout} style={[styles.visitorStage, avatarOnly && { backgroundColor: wallConfig.avatarScreenBackgroundColor }]}>
     {!avatarOnly ? <VisitorCameraPreview pointerEvents="none" style={StyleSheet.absoluteFill} /> : null}
     <VisitorAvatarView pointerEvents="auto" mode="welcome" gestureCount={gestureCount} speaking={avatarSpeaking} style={{ position: 'absolute', right: avatarRight, top: avatarTop, width: avatarWidth, height: avatarHeight }} />
-    <View onLayout={(event) => { const measured = event.nativeEvent.layout.height; setHeaderMeasuredHeight((current) => Math.abs(current - measured) > 1 ? measured : current); }} pointerEvents="none" style={[styles.visitorBrandRow, { left: 0, right: 0, width: '100%', minHeight: headerHeight, top: 0, alignSelf: 'stretch', paddingHorizontal: headerHorizontalPadding, paddingVertical: headerVerticalPadding, borderRadius: 0, gap: headerGap, backgroundColor: wallConfig.wallHeaderBackgroundColor }]}>
+    <VisitorCelebrationView pointerEvents="none" burstCount={gestureCount} style={StyleSheet.absoluteFill} />
+    <View
+      {...navbarResponder.panHandlers}
+      onLayout={(event) => { const measured = event.nativeEvent.layout.height; setHeaderMeasuredHeight((current) => Math.abs(current - measured) > 1 ? measured : current); }}
+      pointerEvents="auto"
+      style={[styles.visitorBrandRow, {
+        left: navbarCenterX - navbarViewWidth / 2,
+        top: navbarCenterY - headerHeight / 2,
+        right: undefined,
+        bottom: undefined,
+        width: navbarViewWidth,
+        minHeight: headerHeight,
+        paddingHorizontal: headerHorizontalPadding,
+        paddingVertical: headerVerticalPadding,
+        borderRadius: 0,
+        gap: headerGap,
+        backgroundColor: wallConfig.wallHeaderBackgroundColor,
+        transform: [{ scale: navbarScale }],
+      }]}
+    >
       {wallConfig.wallLogoUri ? <View style={[styles.visitorLogoCircle, { width: headerLogoSize, height: headerLogoSize, borderRadius: headerLogoSize / 2 }]}><Image source={{ uri: wallConfig.wallLogoUri }} resizeMode="contain" style={styles.visitorLogoImage} /></View> : null}
       <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorBrandText, { color: wallConfig.wallHeaderTextColor, fontSize: responsiveHeaderFontSize, lineHeight: responsiveHeaderFontSize * 1.2 }]}>{wallConfig.wallTitle}</Text>
     </View>
-    {showWelcome ? <>
-      {WELCOME_SPARKLES.map((sparkle, index) => <Animated.Text key={`welcome-sparkle-${index}`} pointerEvents="none" style={[styles.visitorSparkle, { left: sparkle.left, top: sparkle.top, color: sparkle.color, fontSize: sparkle.size, opacity: sparkleOpacity[index], transform: [{ translateX: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dx] }) }, { translateY: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0, sparkle.dy] }) }, { scale: sparkleMotion[index].interpolate({ inputRange: [0, 1], outputRange: [0.15, 1.35] }) }] }]}>{sparkle.glyph}</Animated.Text>)}
-    </> : null}
-    <Animated.View pointerEvents="none" style={[styles.visitorWelcomePanel, { right: welcomePanelRight, minHeight: welcomePanelMinHeight, paddingHorizontal: welcomePanelPaddingHorizontal, paddingVertical: welcomePanelPaddingVertical, bottom: embedded ? 4 * uiScale : '7%', borderRadius: Math.max(16 * uiScale, responsiveWelcomeFontSize * 0.3), transform: [{ scale: welcomeScale }] }]}>
-      <Text style={[styles.visitorWelcomeEyebrow, { fontSize: welcomeEyebrowFontSize, letterSpacing: Math.max(1 * uiScale, welcomeEyebrowFontSize * 0.16), marginBottom: Math.max(4 * uiScale, welcomeEyebrowFontSize * 0.35) }]}>A WARM WELCOME</Text>
-      <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorWelcomeText, { fontSize: responsiveWelcomeFontSize, lineHeight: responsiveWelcomeFontSize * 1.2, color: wallConfig.wallTextColor }]}>{message}</Text>
-      <Text style={[styles.visitorWelcomeHashtag, { fontSize: welcomeCaptionFontSize, letterSpacing: Math.max(0.5 * uiScale, welcomeCaptionFontSize * 0.055), marginTop: Math.max(4 * uiScale, welcomeCaptionFontSize * 0.35), color: wallConfig.wallTextColor }]}>{wallConfig.wallSubtitle}</Text>
-    </Animated.View>
-    <View style={[styles.visitorQnaPanel, !questionPanelOpen && { right: embedded ? 4 * uiScale : '3%', bottom: embedded ? 4 * uiScale : '7%', padding: 0, borderRadius: 0, backgroundColor: 'transparent' }, questionPanelOpen && styles.visitorQnaFullscreen, { width: questionPanelOpen ? '100%' : qnaWidth }]}>
+    {welcomeVisible ? <Animated.View
+      {...welcomePanelResponder.panHandlers}
+      onLayout={(event) => {
+        const measured = event.nativeEvent.layout.height;
+        setWelcomePanelMeasuredHeight((current) => Math.abs(current - measured) > 1 ? measured : current);
+      }}
+      pointerEvents="auto"
+      style={[styles.visitorWelcomePanel, {
+        left: clampedWelcomeCenterX - welcomePanelWidth / 2,
+        top: clampedWelcomeCenterY - welcomePanelHeight / 2,
+        right: undefined,
+        bottom: undefined,
+        width: welcomePanelWidth,
+        minHeight: welcomePanelMinHeight,
+        paddingHorizontal: welcomePanelPaddingHorizontal,
+        paddingVertical: welcomePanelPaddingVertical,
+        borderRadius: Math.max(16 * uiScale, responsiveWelcomeFontSize * 0.3),
+        transform: [{ scale: welcomeScale }, { scale: layoutScale }],
+      }, { backgroundColor: welcomeCardTheme.backgroundColor, borderColor: welcomeCardTheme.borderColor, shadowColor: welcomeCardTheme.shadowColor }]}
+    >
+      {welcomeCardTheme.decoration ? <Text accessibilityElementsHidden style={[styles.visitorWelcomeDecoration, { fontSize: Math.max(14 * uiScale, Math.min(30 * uiScale, responsiveWelcomeFontSize * 0.42)), marginBottom: 5 * uiScale }]}>{welcomeCardTheme.decoration}</Text> : null}
+      <Text style={[styles.visitorWelcomeEyebrow, { fontSize: welcomeEyebrowFontSize, letterSpacing: Math.max(1 * uiScale, welcomeEyebrowFontSize * 0.16), marginBottom: Math.max(2 * uiScale, welcomeEyebrowFontSize * 0.2) }]}>A WARM WELCOME</Text>
+      {wallConfig.welcomeImageUri ? <View style={{ marginBottom: 3 * uiScale }}><WelcomeImageRing imageUri={wallConfig.welcomeImageUri} imageSize={welcomeImageSize} uiScale={uiScale} colors={welcomeRingColors} /></View> : null}
+      <Text adjustsFontSizeToFit numberOfLines={3} style={[styles.visitorWelcomeText, { fontSize: responsiveWelcomeFontSize, lineHeight: responsiveWelcomeFontSize * 1.08, color: wallConfig.wallTextColor }]}>{message}</Text>
+      <Text style={[styles.visitorWelcomeHashtag, { fontSize: welcomeCaptionFontSize, letterSpacing: Math.max(0.5 * uiScale, welcomeCaptionFontSize * 0.055), marginTop: Math.max(2 * uiScale, welcomeCaptionFontSize * 0.2), color: wallConfig.wallTextColor }]}>{wallConfig.wallSubtitle}</Text>
+    </Animated.View> : null}
+    <View
+      {...(!questionPanelOpen ? askButtonResponder.panHandlers : {})}
+      style={[styles.visitorQnaPanel,
+        !questionPanelOpen && {
+          left: askCenterX - askButtonSize / 2,
+          top: askCenterY - askButtonSize / 2,
+          right: undefined,
+          bottom: undefined,
+          width: askButtonSize,
+          height: askButtonSize,
+          padding: 0,
+          borderRadius: 0,
+          backgroundColor: 'transparent',
+        },
+        questionPanelOpen && styles.visitorQnaFullscreen,
+        { width: questionPanelOpen ? '100%' : askButtonSize, height: questionPanelOpen ? undefined : askButtonSize },
+      ]}
+    >
       {questionPanelOpen ? <>
         <View style={styles.visitorQnaHeader}>
           <View style={styles.visitorQnaHeaderCopy}>
@@ -1045,7 +1387,7 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
         <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel={questionSessionActive ? 'Stop voice question listening' : 'Ask a question by voice'} onPress={askVisitorQuestion} style={[styles.visitorVoiceButton, styles.visitorVoiceFullscreenButton, embedded && { minHeight: Math.max(34, 46 * uiScale), paddingHorizontal: 10 * uiScale, paddingVertical: 6 * uiScale }]}>
           <Text style={[styles.visitorVoiceButtonText, embedded && { fontSize: Math.max(11, 15 * uiScale) }]}>{questionSessionActive ? 'Stop voice question' : 'Ask by voice'}</Text>
         </TouchableOpacity>
-      </> : <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel="Ask questions" hitSlop={14} onTouchEnd={activateQuestionButton} onPress={activateQuestionButton} style={[styles.visitorAskButton, embedded && { width: Math.max(42, 80 * uiScale), height: Math.max(42, 80 * uiScale), minWidth: Math.max(42, 80 * uiScale), minHeight: Math.max(42, 80 * uiScale), borderRadius: Math.max(21, 40 * uiScale), paddingHorizontal: 4 * uiScale, paddingVertical: 4 * uiScale }]}>
+      </> : <TouchableOpacity focusable accessible accessibilityRole="button" accessibilityLabel="Ask questions" hitSlop={14} onPress={activateQuestionButton} style={[styles.visitorAskButton, embedded && { width: askButtonSize, height: askButtonSize, minWidth: askButtonSize, minHeight: askButtonSize, borderRadius: askButtonSize / 2, paddingHorizontal: 4 * uiScale, paddingVertical: 4 * uiScale }]}>
         <View style={[styles.visitorAskIconBubble, embedded && { width: Math.max(17, 25 * uiScale), height: Math.max(15, 20 * uiScale), borderRadius: Math.max(5, 7 * uiScale) }]}>
           <Text style={[styles.visitorAskIconText, embedded && { fontSize: Math.max(12, 17 * uiScale), lineHeight: Math.max(13, 18 * uiScale) }]}>?</Text>
           <View style={[styles.visitorAskIconTail, embedded && { left: Math.max(3, 5 * uiScale), width: Math.max(5, 7 * uiScale), height: Math.max(5, 7 * uiScale) }]} />
@@ -1053,7 +1395,7 @@ function VisitorWelcomeScreen({ displayMode = 'camera', embedded = false }) {
         <Text style={[styles.visitorAskButtonText, embedded && { fontSize: Math.max(10, 13 * uiScale), lineHeight: Math.max(11, 15 * uiScale) }]}>Ask</Text>
       </TouchableOpacity>}
     </View>
-    {error ? <View pointerEvents="none" style={styles.visitorErrorPanel}><Text style={styles.visitorErrorText}>{error}</Text></View> : null}
+    {error ? <View pointerEvents="none" style={[styles.visitorErrorPanel, { left: '4%', right: '4%', bottom: embedded ? 4 * uiScale : '4%', padding: Math.max(12 * uiScale, visitorErrorFontSize * 0.34), borderRadius: Math.max(8 * uiScale, visitorErrorFontSize * 0.22) }]}><Text style={[styles.visitorErrorText, { fontSize: visitorErrorFontSize, lineHeight: visitorErrorFontSize * 1.2, fontWeight: '700' }]}>{error}</Text></View> : null}
   </View>;
 }
 
@@ -2016,7 +2358,8 @@ function App() {
           String(data.wallHeaderTextColor || DEFAULT_WELCOME_WALL.wallHeaderTextColor),
           Math.max(18, Math.min(100, Math.floor(Number(data.wallHeaderFontSize) || DEFAULT_WELCOME_WALL.wallHeaderFontSize))),
           String(data.avatarScreenBackgroundColor || DEFAULT_WELCOME_WALL.avatarScreenBackgroundColor),
-          Math.max(18, Math.min(100, Math.floor(Number(data.welcomeMessageFontSize) || DEFAULT_WELCOME_WALL.welcomeMessageFontSize)))
+          Math.max(18, Math.min(100, Math.floor(Number(data.welcomeMessageFontSize) || DEFAULT_WELCOME_WALL.welcomeMessageFontSize))),
+          String(data.welcomeImageBase64 || ''), String(data.welcomeCardStyle || 'birthday'), !!data.removeWelcomeImage
         );
       } else if (type === 'faceDetectionStart' || type === 'avatarWelcomeStart') {
         const visitorMode = type === 'avatarWelcomeStart' ? 'avatar' : 'camera';
@@ -2632,8 +2975,10 @@ const styles = StyleSheet.create({
   visitorLogoCircle: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: 'rgba(255,255,255,0.58)', overflow: 'hidden', backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   visitorLogoImage: { width: '100%', height: '100%' },
   visitorBrandText: { color: '#FFFFFF', fontSize: 28, letterSpacing: 1.4, fontWeight: '800', textAlign: 'left', flex: 1, minWidth: 0 },
-  visitorSparkle: { position: 'absolute', fontWeight: '900' },
   visitorWelcomePanel: { position: 'absolute', left: '5%', right: '6%', bottom: '7%', minHeight: 135, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: 'rgba(5,16,30,0.84)', borderWidth: 1, borderColor: 'rgba(115,247,225,0.62)', borderRadius: 16, justifyContent: 'center', alignItems: 'center', shadowColor: '#73F7E1', shadowOpacity: 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 8 },
+  visitorWelcomeDecoration: { width: '100%', color: '#FFE7A1', textAlign: 'center', fontWeight: '800' },
+  visitorWelcomeImageRing: { position: 'absolute', left: 0, top: 0 },
+  visitorWelcomeImage: { backgroundColor: 'rgba(255,255,255,0.96)', borderColor: 'rgba(255,255,255,0.92)' },
   visitorWelcomeEyebrow: { color: '#73F7E1', fontSize: 15, letterSpacing: 2.4, fontWeight: '800', textAlign: 'center', marginBottom: 7 },
   visitorWelcomeText: { color: '#fff', fontSize: 52, lineHeight: 62, fontWeight: '800', textAlign: 'center' },
   visitorWelcomeHashtag: { color: '#D7D9EE', fontSize: 18, fontWeight: '600', letterSpacing: 1, textAlign: 'center', marginTop: 8 },

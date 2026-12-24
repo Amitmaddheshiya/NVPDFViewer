@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; pointer-events: none; }
+    canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: transparent; }
+  </style>
+</head>
+<body>
+  <canvas id="partyCanvas" aria-hidden="true"></canvas>
+  <script>
+    (() => {
+      'use strict';
+      const canvas = document.getElementById('partyCanvas');
+      const ctx = canvas.getContext('2d', { alpha: true });
+      if (!ctx) return;
+
+      const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#38bdf8', '#a855f7', '#ec4899', '#ffffff'];
+      const FLOWER_COLORS = ['#ff4d6d', '#ff758f', '#ffb3c1', '#ffd166', '#f72585', '#ff9e00', '#c77dff', '#ffffff'];
+      const LIMITS = { rockets: 24, sparks: 620, petals: 230, balloons: 38, waves: 32 };
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let rafId = 0;
+      let sequenceId = 0;
+      let disposed = false;
+      const timers = new Set();
+      const rockets = [];
+      const sparks = [];
+      const petals = [];
+      const balloons = [];
+      const waves = [];
+      const random = (min, max) => Math.random() * (max - min) + min;
+      const pick = (items) => items[Math.floor(Math.random() * items.length)];
+      const trim = (items, limit) => { if (items.length > limit) items.splice(0, items.length - limit); };
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        width = Math.max(1, window.innerWidth);
+        height = Math.max(1, window.innerHeight);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      class Shockwave {
+        constructor(x, y, color) { this.x = x; this.y = y; this.radius = 4; this.alpha = 0.72; this.color = color; }
+        update() { this.radius += 5.2; this.alpha -= 0.038; }
+        draw() {
+          if (this.alpha <= 0) return;
+          ctx.save(); ctx.globalAlpha = this.alpha; ctx.strokeStyle = this.color; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+      }
+
+      class Rocket {
+        constructor(targetX, targetY) {
+          this.x = random(width * 0.12, width * 0.88); this.y = height + 10;
+          this.targetX = targetX; this.targetY = targetY;
+          const angle = Math.atan2(targetY - this.y, targetX - this.x);
+          const speed = random(9, 13);
+          this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+          this.color = pick(COLORS); this.trail = []; this.done = false;
+        }
+        update() {
+          this.trail.push({ x: this.x, y: this.y });
+          if (this.trail.length > 6) this.trail.shift();
+          this.x += this.vx; this.y += this.vy; this.vy += 0.12;
+          if (this.vy >= 0 || Math.hypot(this.targetX - this.x, this.targetY - this.y) < 14) {
+            this.done = true; explode(this.x, this.y, this.color);
+          }
+        }
+        draw() {
+          ctx.save(); ctx.strokeStyle = this.color; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.95;
+          ctx.beginPath(); this.trail.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+          ctx.stroke(); ctx.restore();
+        }
+      }
+
+      class Spark {
+        constructor(x, y, color) {
+          this.x = x; this.y = y;
+          const angle = random(0, Math.PI * 2); const speed = random(1.8, 7.2);
+          this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+          this.color = Math.random() > 0.22 ? color : pick(COLORS);
+          this.alpha = 1; this.decay = random(0.014, 0.027); this.size = random(1.3, 3.2);
+        }
+        update() { this.vx *= 0.965; this.vy = this.vy * 0.965 + 0.09; this.x += this.vx; this.y += this.vy; this.alpha -= this.decay; }
+        draw() {
+          if (this.alpha <= 0) return;
+          ctx.save(); ctx.globalAlpha = Math.max(0, this.alpha); ctx.fillStyle = this.color;
+          ctx.shadowBlur = 7; ctx.shadowColor = this.color;
+          ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+      }
+
+      class Flower {
+        constructor(x, y, burst) {
+          this.x = x; this.y = y; this.flower = Math.random() > 0.5; this.burst = burst;
+          const angle = random(0, Math.PI * 2); const speed = burst ? random(1.5, 5.8) : 0;
+          this.vx = burst ? Math.cos(angle) * speed : random(-0.5, 0.5);
+          this.vy = burst ? Math.sin(angle) * speed - 1.1 : random(1.1, 2.6);
+          this.color = pick(FLOWER_COLORS); this.size = random(5, 10); this.rotation = random(0, Math.PI * 2);
+          this.spin = random(-0.045, 0.045); this.alpha = 1; this.sway = random(0, Math.PI * 2);
+        }
+        update() {
+          this.sway += 0.04;
+          if (this.burst) { this.vx *= 0.965; this.vy = this.vy * 0.965 + 0.065; }
+          else this.x += Math.sin(this.sway) * 0.65;
+          this.x += this.vx; this.y += this.vy; this.rotation += this.spin;
+          if (this.y > height + 20 || this.x < -32 || this.x > width + 32) this.alpha = 0;
+        }
+        draw() {
+          if (this.alpha <= 0) return;
+          ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rotation); ctx.globalAlpha = this.alpha; ctx.fillStyle = this.color;
+          if (this.flower) {
+            for (let petal = 0; petal < 5; petal += 1) {
+              ctx.rotate(Math.PI * 0.4); ctx.beginPath(); ctx.ellipse(0, -this.size * 0.48, this.size * 0.3, this.size * 0.48, 0, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(0, 0, this.size * 0.18, 0, Math.PI * 2); ctx.fill();
+          } else {
+            ctx.beginPath(); ctx.ellipse(0, 0, this.size * 0.35, this.size * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      class Balloon {
+        constructor() {
+          this.radius = random(16, 25); this.x = random(this.radius, width - this.radius);
+          this.y = height + this.radius + random(0, 50); this.vx = random(-0.45, 0.45); this.vy = random(1, 1.8);
+          this.color = pick(COLORS); this.phase = random(0, Math.PI * 2); this.alpha = 1;
+        }
+        update() {
+          this.phase += 0.025; this.x += this.vx + Math.sin(this.phase) * 0.28; this.y -= this.vy;
+          if (this.y < -this.radius - 20) this.alpha = 0;
+        }
+        draw() {
+          if (this.alpha <= 0) return;
+          ctx.save(); ctx.globalAlpha = this.alpha; ctx.fillStyle = this.color; ctx.strokeStyle = '#ffffff99'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.ellipse(this.x, this.y, this.radius * 0.76, this.radius, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(this.x, this.y + this.radius); ctx.lineTo(this.x, this.y + this.radius + 9); ctx.stroke();
+          ctx.fillStyle = '#ffffff77'; ctx.beginPath(); ctx.ellipse(this.x - this.radius * 0.24, this.y - this.radius * 0.33, 2.5, 5, -0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function explode(x, y, color) {
+        waves.push(new Shockwave(x, y, color));
+        for (let i = 0; i < 52; i += 1) sparks.push(new Spark(x, y, color));
+        for (let i = 0; i < 10; i += 1) petals.push(new Flower(x, y, true));
+        trim(sparks, LIMITS.sparks); trim(petals, LIMITS.petals); trim(waves, LIMITS.waves);
+      }
+
+      function addRocketBurst(count) {
+        for (let i = 0; i < count; i += 1) {
+          rockets.push(new Rocket(random(width * 0.1, width * 0.9), random(height * 0.12, height * 0.49)));
+        }
+        trim(rockets, LIMITS.rockets);
+      }
+
+      function startFrameLoop() {
+        if (rafId || disposed) return;
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function frame() {
+        rafId = 0;
+        if (disposed) return;
+        ctx.clearRect(0, 0, width, height);
+        for (const list of [rockets, sparks, petals, balloons, waves]) {
+          for (let index = list.length - 1; index >= 0; index -= 1) {
+            const item = list[index]; item.update(); item.draw();
+            if (item.done || item.alpha <= 0) list.splice(index, 1);
+          }
+        }
+        if (rockets.length || sparks.length || petals.length || balloons.length || waves.length) startFrameLoop();
+      }
+
+      function later(callback, delay, sequence) {
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          if (disposed || sequence !== sequenceId) return;
+          callback(); startFrameLoop();
+        }, delay);
+        timers.add(timer);
+      }
+
+      function clearParty() {
+        sequenceId += 1;
+        for (const timer of timers) window.clearTimeout(timer);
+        timers.clear();
+        rockets.length = 0; sparks.length = 0; petals.length = 0; balloons.length = 0; waves.length = 0;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        ctx.clearRect(0, 0, width, height);
+      }
+
+      function celebrate() {
+        if (disposed) return;
+        clearParty();
+        const sequence = sequenceId;
+        addRocketBurst(7);
+        for (let i = 0; i < 15; i += 1) balloons.push(new Balloon());
+        for (let i = 0; i < 76; i += 1) petals.push(new Flower(random(0, width), random(-height * 0.4, -8), false));
+        later(() => addRocketBurst(5), 720, sequence);
+        later(() => {
+          for (let i = 0; i < 55; i += 1) petals.push(new Flower(random(0, width), random(-height * 0.3, -8), false));
+          trim(petals, LIMITS.petals);
+        }, 1250, sequence);
+        later(() => addRocketBurst(5), 1680, sequence);
+        trim(balloons, LIMITS.balloons); trim(petals, LIMITS.petals);
+        startFrameLoop();
+      }
+
+      function stop() {
+        if (disposed) return;
+        disposed = true;
+        clearParty();
+        window.removeEventListener('resize', resize);
+        window.removeEventListener('pagehide', stop);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+
+      function onVisibilityChange() { if (document.hidden) clearParty(); }
+
+      window.addEventListener('resize', resize, { passive: true });
+      window.addEventListener('pagehide', stop, { once: true });
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      window.nextViewCelebrate = celebrate;
+      window.nextViewStopCelebration = stop;
+      resize();
+    })();
+  </script>
+</body>
+</html>

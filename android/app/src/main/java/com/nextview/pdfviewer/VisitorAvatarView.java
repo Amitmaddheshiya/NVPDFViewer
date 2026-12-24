@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.util.Log;
 import android.view.View;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.view.ViewParent;
 import android.webkit.ConsoleMessage;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -30,9 +33,19 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
     private int gestureCount;
     private int appliedGestureCount;
     private boolean pageLoaded;
+    private boolean dragging;
+    private long touchDownAt;
+    private float touchDownRawX;
+    private float touchDownRawY;
+    private float dragStartRawX;
+    private float dragStartRawY;
+    private float dragStartTranslationX;
+    private float dragStartTranslationY;
+    private final int touchSlop;
 
     VisitorAvatarView(Context context) {
         super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
         setLongClickable(false);
@@ -73,6 +86,107 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
         });
         addView(webView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         webView.loadUrl("https://" + ASSET_HOST + "/assets/visitor_avatar.html");
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (changed && !dragging) applySavedOffset();
+    }
+
+    private void applySavedOffset() {
+        ViewParent parent = getParent();
+        if (!(parent instanceof View)) return;
+        View stage = (View) parent;
+        int stageWidth = stage.getWidth();
+        int stageHeight = stage.getHeight();
+        if (stageWidth <= 0 || stageHeight <= 0) return;
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences("nv_visitor_assistant", Context.MODE_PRIVATE);
+        if (!prefs.contains("visitor_avatar_offset_x") && !prefs.contains("visitor_avatar_offset_y")) return;
+        float x = prefs.getFloat("visitor_avatar_offset_x", 0f) * stageWidth;
+        float y = prefs.getFloat("visitor_avatar_offset_y", 0f) * stageHeight;
+        setTranslationX(clamp(x, -getLeft(), Math.max(-getLeft(), stageWidth - getRight())));
+        setTranslationY(clamp(y, -getTop(), Math.max(-getTop(), stageHeight - getBottom())));
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                dragging = false;
+                touchDownAt = event.getEventTime();
+                touchDownRawX = event.getRawX();
+                touchDownRawY = event.getRawY();
+                return false;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                touchDownAt = 0;
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                if (touchDownAt == 0 || event.getPointerCount() != 1) return false;
+                float moveX = event.getRawX() - touchDownRawX;
+                float moveY = event.getRawY() - touchDownRawY;
+                if (event.getEventTime() - touchDownAt < 500 || moveX * moveX + moveY * moveY < touchSlop * touchSlop) return false;
+                dragging = true;
+                dragStartRawX = event.getRawX();
+                dragStartRawY = event.getRawY();
+                dragStartTranslationX = getTranslationX();
+                dragStartTranslationY = getTranslationY();
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (!dragging) touchDownAt = 0;
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+        // Keep the WebView's normal rotate/zoom gestures, while allowing this
+        // container to take over a held single-finger drag after 500 ms.
+        if (disallowIntercept && !dragging) return;
+        super.requestDisallowInterceptTouchEvent(disallowIntercept);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!dragging) return super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                moveWithinStage(dragStartTranslationX + event.getRawX() - dragStartRawX,
+                        dragStartTranslationY + event.getRawY() - dragStartRawY);
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                moveWithinStage(getTranslationX(), getTranslationY());
+                saveOffset();
+                dragging = false;
+                touchDownAt = 0;
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void moveWithinStage(float x, float y) {
+        ViewParent parent = getParent();
+        if (!(parent instanceof View)) return;
+        View stage = (View) parent;
+        setTranslationX(clamp(x, -getLeft(), Math.max(-getLeft(), stage.getWidth() - getRight())));
+        setTranslationY(clamp(y, -getTop(), Math.max(-getTop(), stage.getHeight() - getBottom())));
+    }
+
+    private void saveOffset() {
+        ViewParent parent = getParent();
+        if (!(parent instanceof View)) return;
+        View stage = (View) parent;
+        if (stage.getWidth() <= 0 || stage.getHeight() <= 0) return;
+        boolean saved = getContext().getSharedPreferences("nv_visitor_assistant", Context.MODE_PRIVATE).edit()
+                .putFloat("visitor_avatar_offset_x", getTranslationX() / stage.getWidth())
+                .putFloat("visitor_avatar_offset_y", getTranslationY() / stage.getHeight())
+                .commit();
+        if (!saved) Log.e(TAG, "Could not save the avatar's on-screen position.");
+    }
+
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
 
     private WebResourceResponse serveBundledAsset(Uri uri) {

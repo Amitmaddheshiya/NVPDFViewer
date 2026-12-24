@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.BitmapFactory;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
@@ -55,6 +56,8 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
     private static final String WALL_SUBTITLE_KEY = "wall_subtitle";
     private static final String WALL_TEXT_COLOR_KEY = "wall_text_color";
     private static final String WALL_LOGO_URI_KEY = "wall_logo_uri";
+    private static final String WELCOME_CARD_IMAGE_URI_KEY = "welcome_card_image_uri";
+    private static final String WELCOME_CARD_STYLE_KEY = "welcome_card_style";
     private static final String AVATAR_MODE_KEY = "avatar_mode";
     private static final String FAQ_JSON_KEY = "faq_json";
     private static final String FAQ_DEFAULTS_INITIALIZED_KEY = "faq_defaults_v1_initialized";
@@ -65,6 +68,14 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
     private static final String WALL_HEADER_FONT_SIZE_KEY = "wall_header_font_size";
     private static final String WELCOME_MESSAGE_FONT_SIZE_KEY = "welcome_message_font_size";
     private static final String AVATAR_SCREEN_BACKGROUND_COLOR_KEY = "avatar_screen_background_color";
+    private static final String VISITOR_WELCOME_LAYOUT_X_KEY = "visitor_welcome_layout_x";
+    private static final String VISITOR_WELCOME_LAYOUT_Y_KEY = "visitor_welcome_layout_y";
+    private static final String VISITOR_WELCOME_LAYOUT_SCALE_KEY = "visitor_welcome_layout_scale";
+    private static final String VISITOR_NAVBAR_LAYOUT_X_KEY = "visitor_navbar_layout_x";
+    private static final String VISITOR_NAVBAR_LAYOUT_Y_KEY = "visitor_navbar_layout_y";
+    private static final String VISITOR_NAVBAR_LAYOUT_SCALE_KEY = "visitor_navbar_layout_scale";
+    private static final String VISITOR_ASK_LAYOUT_X_KEY = "visitor_ask_layout_x";
+    private static final String VISITOR_ASK_LAYOUT_Y_KEY = "visitor_ask_layout_y";
     private static final String DEFAULT_WELCOME_MESSAGE = "Welcome to NextView, sir.";
     private static final String DEFAULT_WELCOME_LANGUAGE = "en-IN";
     private static final String DEFAULT_WALL_TITLE = "NEXTVIEW · WELCOME WALL";
@@ -315,8 +326,114 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
             result.putString("avatarMode", config.optString("avatarMode", "welcome"));
             result.putString("faqJson", config.optString("faqJson", "[]"));
             if (config.isNull("wallLogoUri")) result.putNull("wallLogoUri"); else result.putString("wallLogoUri", config.optString("wallLogoUri"));
+            result.putString("welcomeCardStyle", config.optString("welcomeCardStyle", "birthday"));
+            if (config.isNull("welcomeImageUri")) result.putNull("welcomeImageUri"); else result.putString("welcomeImageUri", config.optString("welcomeImageUri"));
             promise.resolve(result);
         } catch (Exception e) { promise.reject("WELCOME_CONFIG_READ_FAILED", e); }
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void getVisitorLayout(Promise promise) {
+        try {
+            android.content.SharedPreferences prefs = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE);
+            WritableMap result = Arguments.createMap();
+            boolean saved = prefs.contains(VISITOR_WELCOME_LAYOUT_X_KEY) && prefs.contains(VISITOR_WELCOME_LAYOUT_Y_KEY);
+            result.putBoolean("welcomeSaved", saved);
+            result.putDouble("welcomeX", prefs.getFloat(VISITOR_WELCOME_LAYOUT_X_KEY, 0f));
+            result.putDouble("welcomeY", prefs.getFloat(VISITOR_WELCOME_LAYOUT_Y_KEY, 0f));
+            result.putDouble("welcomeScale", prefs.getFloat(VISITOR_WELCOME_LAYOUT_SCALE_KEY, 1f));
+            boolean navbarSaved = prefs.contains(VISITOR_NAVBAR_LAYOUT_X_KEY) && prefs.contains(VISITOR_NAVBAR_LAYOUT_Y_KEY);
+            result.putBoolean("navbarSaved", navbarSaved);
+            result.putDouble("navbarX", prefs.getFloat(VISITOR_NAVBAR_LAYOUT_X_KEY, 0.5f));
+            result.putDouble("navbarY", prefs.getFloat(VISITOR_NAVBAR_LAYOUT_Y_KEY, 0f));
+            result.putDouble("navbarScale", prefs.getFloat(VISITOR_NAVBAR_LAYOUT_SCALE_KEY, 1f));
+            boolean askSaved = prefs.contains(VISITOR_ASK_LAYOUT_X_KEY) && prefs.contains(VISITOR_ASK_LAYOUT_Y_KEY);
+            result.putBoolean("askSaved", askSaved);
+            result.putDouble("askX", prefs.getFloat(VISITOR_ASK_LAYOUT_X_KEY, 0.5f));
+            result.putDouble("askY", prefs.getFloat(VISITOR_ASK_LAYOUT_Y_KEY, 0.5f));
+            promise.resolve(result);
+        } catch (Exception error) { promise.reject("VISITOR_LAYOUT_READ_FAILED", error); }
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void saveVisitorWelcomeLayout(double x, double y, double scale, Promise promise) {
+        if (!isValidVisitorLayout(x, y, scale, 0.5, 2.0)) {
+            promise.reject("VISITOR_LAYOUT_INVALID", "Welcome layout position or size is outside the supported range.");
+            return;
+        }
+        try {
+            boolean saved = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE).edit()
+                    .putFloat(VISITOR_WELCOME_LAYOUT_X_KEY, (float) x)
+                    .putFloat(VISITOR_WELCOME_LAYOUT_Y_KEY, (float) y)
+                    .putFloat(VISITOR_WELCOME_LAYOUT_SCALE_KEY, (float) scale)
+                    .commit();
+            if (!saved) throw new IllegalStateException("Android could not save the welcome layout.");
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("VISITOR_LAYOUT_SAVE_FAILED", error); }
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void saveVisitorNavbarLayout(double x, double y, double scale, Promise promise) {
+        if (!isValidVisitorLayout(x, y, scale, 0.5, 1.4)) {
+            promise.reject("VISITOR_LAYOUT_INVALID", "Navbar position or size is outside the supported range.");
+            return;
+        }
+        try {
+            boolean saved = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE).edit()
+                    .putFloat(VISITOR_NAVBAR_LAYOUT_X_KEY, (float) x)
+                    .putFloat(VISITOR_NAVBAR_LAYOUT_Y_KEY, (float) y)
+                    .putFloat(VISITOR_NAVBAR_LAYOUT_SCALE_KEY, (float) scale)
+                    .commit();
+            if (!saved) throw new IllegalStateException("Android could not save the navbar layout.");
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("VISITOR_LAYOUT_SAVE_FAILED", error); }
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void saveVisitorAskLayout(double x, double y, Promise promise) {
+        if (Double.isNaN(x) || Double.isInfinite(x) || Double.isNaN(y) || Double.isInfinite(y)
+                || x < 0 || x > 1 || y < 0 || y > 1) {
+            promise.reject("VISITOR_LAYOUT_INVALID", "Ask button position is outside the supported range.");
+            return;
+        }
+        try {
+            boolean saved = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE).edit()
+                    .putFloat(VISITOR_ASK_LAYOUT_X_KEY, (float) x)
+                    .putFloat(VISITOR_ASK_LAYOUT_Y_KEY, (float) y)
+                    .commit();
+            if (!saved) throw new IllegalStateException("Android could not save the Ask button position.");
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("VISITOR_LAYOUT_SAVE_FAILED", error); }
+    }
+
+    private static boolean isValidVisitorLayout(double x, double y, double scale, double minScale, double maxScale) {
+        return !Double.isNaN(x) && !Double.isInfinite(x) && !Double.isNaN(y) && !Double.isInfinite(y)
+                && !Double.isNaN(scale) && !Double.isInfinite(scale)
+                && x >= 0 && x <= 1 && y >= 0 && y <= 1 && scale >= minScale && scale <= maxScale;
+    }
+
+    @com.facebook.react.bridge.ReactMethod
+    public void saveVisitorGreeting(String message, String language, Promise promise) {
+        String cleanMessage = message == null ? "" : message.trim();
+        String cleanLanguage = language == null ? "" : language.trim();
+        if (cleanMessage.isEmpty() || cleanMessage.length() > 180) {
+            promise.reject("WELCOME_CONFIG_INVALID", "Welcome message must contain 1 to 180 characters."); return;
+        }
+        if (!"en-IN".equals(cleanLanguage) && !"hi-IN".equals(cleanLanguage)) {
+            promise.reject("WELCOME_CONFIG_LANGUAGE_INVALID", "Choose Hindi (India) or English (India)."); return;
+        }
+        try {
+            boolean saved = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(WELCOME_MESSAGE_KEY, cleanMessage)
+                    .putString(WELCOME_LANGUAGE_KEY, cleanLanguage)
+                    .commit();
+            if (!saved) throw new java.io.IOException("Could not save the welcome greeting on this TV.");
+            WritableMap event = Arguments.createMap();
+            event.putString("message", cleanMessage);
+            event.putString("language", cleanLanguage);
+            emit("visitorWelcomeConfigChanged", event);
+            promise.resolve(true);
+        } catch (Exception error) { promise.reject("WELCOME_CONFIG_SAVE_FAILED", error); }
     }
 
     static JSONObject savedWelcomeConfigSnapshot(Context context) throws Exception {
@@ -346,6 +463,9 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
         result.put("faqJson", faqJson == null ? "[]" : faqJson);
         String logoUri = prefs.getString(WALL_LOGO_URI_KEY, null);
         result.put("wallLogoUri", logoUri == null ? JSONObject.NULL : logoUri);
+        result.put("welcomeCardStyle", prefs.getString(WELCOME_CARD_STYLE_KEY, "birthday"));
+        String welcomeImageUri = prefs.getString(WELCOME_CARD_IMAGE_URI_KEY, null);
+        result.put("welcomeImageUri", welcomeImageUri == null ? JSONObject.NULL : welcomeImageUri);
         return result;
     }
 
@@ -393,7 +513,9 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
                                   String wallTextColor, String logoBase64,
                                   String avatarMode, String faqJson, String wallHeaderBackgroundColor,
                                   String wallHeaderTextColor, int wallHeaderFontSize,
-                                  String avatarScreenBackgroundColor, int welcomeMessageFontSize, Promise promise) {
+                                  String avatarScreenBackgroundColor, int welcomeMessageFontSize,
+                                  String welcomeImageBase64, String welcomeCardStyle, boolean removeWelcomeImage,
+                                  Promise promise) {
         String cleanMessage = message == null ? "" : message.trim();
         String cleanLanguage = language == null ? "" : language.trim();
         if (cleanMessage.isEmpty() || cleanMessage.length() > 180) {
@@ -443,10 +565,15 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
         if (wallHeaderFontSize < 18 || wallHeaderFontSize > 100 || welcomeMessageFontSize < 18 || welcomeMessageFontSize > 100) {
             promise.reject("WELCOME_WALL_FONT_SIZE_INVALID", "Choose welcome and navbar font sizes from 18 to 100 pixels."); return;
         }
+        String cleanWelcomeCardStyle = welcomeCardStyle == null ? "birthday" : welcomeCardStyle.trim().toLowerCase(Locale.ROOT);
+        if (!"birthday".equals(cleanWelcomeCardStyle) && !"success".equals(cleanWelcomeCardStyle) && !"simple".equals(cleanWelcomeCardStyle)) {
+            promise.reject("WELCOME_CARD_STYLE_INVALID", "Choose Birthday, Success, or Simple card style."); return;
+        }
         try {
             android.content.SharedPreferences prefs = getReactApplicationContext().getSharedPreferences(VISITOR_PREFS, Context.MODE_PRIVATE);
             String logoUri = persistWelcomeLogo(logoBase64, prefs.getString(WALL_LOGO_URI_KEY, null));
-            prefs.edit()
+            String welcomeImageUri = persistWelcomeCardImage(welcomeImageBase64, prefs.getString(WELCOME_CARD_IMAGE_URI_KEY, null), removeWelcomeImage);
+            boolean configSaved = prefs.edit()
                     .putString(WELCOME_MESSAGE_KEY, cleanMessage)
                     .putString(WELCOME_LANGUAGE_KEY, cleanLanguage)
                     .putString(CAMERA_FACING_KEY, cleanFacing)
@@ -459,6 +586,8 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
                     .putInt(WELCOME_MESSAGE_FONT_SIZE_KEY, welcomeMessageFontSize)
                     .putString(AVATAR_SCREEN_BACKGROUND_COLOR_KEY, cleanAvatarScreenBackgroundColor)
                     .putString(WALL_LOGO_URI_KEY, logoUri)
+                    .putString(WELCOME_CARD_IMAGE_URI_KEY, welcomeImageUri)
+                    .putString(WELCOME_CARD_STYLE_KEY, cleanWelcomeCardStyle)
                     .putString(AVATAR_MODE_KEY, cleanAvatarMode)
                     .putString(FAQ_JSON_KEY, cleanFaqJson)
                     .putBoolean(FAQ_DEFAULTS_INITIALIZED_KEY, true)
@@ -467,13 +596,19 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
                     .remove("corner_frame_color")
                     .remove("wall_frame_style")
                     .remove("wall_frame_color")
-                    .apply();
+                    .commit();
+            if (!configSaved) throw new java.io.IOException("Could not save the Welcome Wall settings on this TV.");
+            java.io.File savedImageFile = welcomeImageUri == null ? null : new java.io.File(Uri.parse(welcomeImageUri).getPath());
+            try { deleteWelcomeCardImages(getReactApplicationContext().getFilesDir(), savedImageFile); }
+            catch (java.io.IOException cleanupError) { android.util.Log.w("VisitorDiagnosticsModule", "Could not remove an older welcome image file.", cleanupError); }
             WritableMap event = Arguments.createMap(); event.putString("message", cleanMessage); event.putString("language", cleanLanguage); event.putString("cameraFacing", cleanFacing);
             event.putString("wallTitle", cleanTitle); event.putString("wallSubtitle", cleanSubtitle);
             event.putString("wallTextColor", cleanTextColor);
             event.putString("wallHeaderBackgroundColor", cleanHeaderBackgroundColor); event.putString("wallHeaderTextColor", cleanHeaderTextColor); event.putInt("wallHeaderFontSize", wallHeaderFontSize); event.putInt("welcomeMessageFontSize", welcomeMessageFontSize);
             event.putString("avatarScreenBackgroundColor", cleanAvatarScreenBackgroundColor);
             event.putString("avatarMode", cleanAvatarMode); event.putString("faqJson", cleanFaqJson);
+            event.putString("welcomeCardStyle", cleanWelcomeCardStyle);
+            if (welcomeImageUri == null) event.putNull("welcomeImageUri"); else event.putString("welcomeImageUri", welcomeImageUri);
             if (logoUri == null) event.putNull("wallLogoUri"); else event.putString("wallLogoUri", logoUri);
             emit("visitorWelcomeConfigChanged", event);
             promise.resolve(true);
@@ -491,6 +626,46 @@ public final class VisitorDiagnosticsModule extends ReactContextBaseJavaModule {
         if (destination.exists() && !destination.delete()) throw new java.io.IOException("Could not replace the previous welcome wall logo.");
         if (!temporary.renameTo(destination)) throw new java.io.IOException("Could not save the welcome wall logo.");
         return Uri.fromFile(destination).toString();
+    }
+
+    private String persistWelcomeCardImage(String encoded, String existingUri, boolean removeImage) throws Exception {
+        java.io.File filesDir = getReactApplicationContext().getFilesDir();
+        if (removeImage) return null;
+        if (encoded == null || encoded.trim().isEmpty()) return existingUri;
+        if (encoded.length() > 2_400_000) throw new IllegalArgumentException("Welcome image is too large after resizing. Choose a smaller image.");
+        byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
+        if (bytes.length == 0 || bytes.length > 1_800_000) throw new IllegalArgumentException("Welcome image is too large after resizing. Choose a smaller image.");
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (!"image/jpeg".equalsIgnoreCase(bounds.outMimeType) || bounds.outWidth <= 0 || bounds.outHeight <= 0
+                || bounds.outWidth > 1280 || bounds.outHeight > 960 || (long) bounds.outWidth * bounds.outHeight > 1_228_800L) {
+            throw new IllegalArgumentException("Choose a valid image no larger than 1280 × 960 pixels.");
+        }
+        String fileName = "welcome-card-image-" + java.util.UUID.randomUUID().toString().replace("-", "") + ".jpg";
+        java.io.File destination = new java.io.File(filesDir, fileName);
+        java.io.File temporary = new java.io.File(filesDir, fileName + ".tmp");
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(temporary)) {
+            output.write(bytes); output.flush(); output.getFD().sync();
+        }
+        try {
+            android.system.Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
+        } catch (Exception error) {
+            temporary.delete();
+            throw new java.io.IOException("Could not save the welcome card image.", error);
+        }
+        return Uri.fromFile(destination).toString();
+    }
+
+    private static void deleteWelcomeCardImages(java.io.File directory, java.io.File keep) throws java.io.IOException {
+        java.io.File[] images = directory.listFiles((parent, name) -> name.startsWith("welcome-card-image-") && (name.endsWith(".jpg") || name.endsWith(".tmp")));
+        if (images == null) return;
+        long staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        for (java.io.File image : images) {
+            if (keep != null && image.equals(keep)) continue;
+            if (image.getName().endsWith(".tmp") && image.lastModified() > staleBefore) continue;
+            if (image.exists() && !image.delete()) throw new java.io.IOException("Could not remove an older welcome card image.");
+        }
     }
 
     private static String normalizeColor(String value) {

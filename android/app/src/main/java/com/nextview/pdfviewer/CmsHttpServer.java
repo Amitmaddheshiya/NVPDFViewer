@@ -645,6 +645,10 @@ class CmsHttpServer extends NanoHTTPD {
         JSONObject config = VisitorDiagnosticsModule.savedWelcomeConfigSnapshot(context);
         JSONObject result = new JSONObject();
         result.put("faqJson", config.optString("faqJson", "[]"));
+        result.put("welcomeCardStyle", config.optString("welcomeCardStyle", "birthday"));
+        String welcomeImageUri = config.isNull("welcomeImageUri") ? "" : config.optString("welcomeImageUri", "");
+        File welcomeImage = welcomeImageUri.isEmpty() ? null : new File(Uri.parse(welcomeImageUri).getPath());
+        result.put("welcomeImageSaved", welcomeImage != null && welcomeImage.isFile());
         return json(Response.Status.OK, result.toString());
     }
 
