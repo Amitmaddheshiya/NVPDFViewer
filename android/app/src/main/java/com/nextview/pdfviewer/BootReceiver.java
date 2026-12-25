@@ -53,11 +53,20 @@ public class BootReceiver extends BroadcastReceiver {
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions creatorOptions = ActivityOptions.makeBasic();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    // Android 15+ requires the PendingIntent creator to opt in
+                    // separately. The sender opt-in below alone is not enough
+                    // for apps targeting API 35 or newer (this app targets 36).
+                    creatorOptions.setPendingIntentCreatorBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                }
                 PendingIntent launch = PendingIntent.getActivity(
                         context,
                         0,
                         launchIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+                        creatorOptions.toBundle());
                 ActivityOptions options = ActivityOptions.makeBasic();
                 options.setPendingIntentBackgroundActivityStartMode(
                         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);

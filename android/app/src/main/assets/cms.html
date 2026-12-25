@@ -315,6 +315,8 @@
     .screen-section-editor > label { min-width: 0; margin: 0; color: var(--muted); font-size: 11px; }
     .screen-section-editor > .screen-section-url-field { grid-column: span 3; }
     .screen-section-editor > .screen-section-visitor-note { grid-column: 1 / -1; margin: 0; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--accent) 7%, var(--panel2)); color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .screen-section-editor > .screen-section-hdmi-audio-field { display: flex; align-items: center; gap: 8px; min-height: 38px; color: var(--text); }
+    .screen-section-hdmi-audio-field input[type="checkbox"] { flex: 0 0 19px; margin: 0; }
     .screen-section-editor > label input, .screen-section-editor > label select { margin-top: 5px; }
     .screen-section-editor > .screen-section-media-field { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-x: auto; white-space: nowrap; }
     .screen-section-media-field input[type="file"] { flex: 1 1 auto; min-width: 170px; margin: 0; }
@@ -2457,6 +2459,7 @@
         card._mediaItems = section.type==='media'&&Array.isArray(section.items) ? [...section.items] : (['image','video'].includes(section.type) && section.url ? [{type:section.type,url:section.url,name:section.url.split('/').pop()}] : []);
         [['empty','Empty'],['media','Images / videos'],['web','Website'],['youtube','YouTube'],['share','Live screen share'],['hdmi','HDMI input'],['faceScan','Face Scan'],['avatarWelcome','Avatar Welcome']].forEach(([v, n]) => { const option = document.createElement('option'); option.value = v; option.textContent = n; type.append(option); }); type.value = ['image','video'].includes(section.type)?'media':(section.type || 'empty'); row('Content', type);
         const hdmiPort=document.createElement('select'); hdmiPort.className='screen-section-hdmi-port'; [1,2,3,4].forEach((port)=>{const option=document.createElement('option');option.value=String(port);option.textContent='HDMI '+port;hdmiPort.append(option);}); hdmiPort.value=String(Math.max(1,Math.min(4,Number(section.hdmiPort)||1))); const hdmiPortLabel=row('TV input',hdmiPort); hdmiPortLabel.classList.add('screen-section-hdmi-field'); const hdmiNote=document.createElement('div'); hdmiNote.className='screen-section-hdmi-field muted'; hdmiNote.textContent='Shows the signal connected to this TV port. Availability depends on the TV firmware and HDMI source.'; card.append(hdmiNote);
+        const hdmiAudioLabel=document.createElement('label'); hdmiAudioLabel.className='web-playback-label screen-section-hdmi-audio-field screen-section-hdmi-field'; const hdmiAudio=document.createElement('input'); hdmiAudio.type='checkbox'; hdmiAudio.className='screen-section-hdmi-audio'; hdmiAudio.checked=section.muted===false; hdmiAudioLabel.append(hdmiAudio,document.createTextNode('Enable HDMI audio')); card.append(hdmiAudioLabel); hdmiAudio.addEventListener('change',()=>localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft())));
         const visitorNote=document.createElement('div'); visitorNote.className='screen-section-visitor-note hidden'; visitorNote.textContent='Uses this TV’s saved camera and welcome settings. Only one Face Scan or Avatar Welcome section can run in a layout.'; card.append(visitorNote);
         const url = document.createElement('input'); url.className = 'screen-section-url'; url.type = 'text'; url.placeholder = 'https://…'; url.value = section.url || ''; const urlLabel=row('Content URL', url); urlLabel.classList.add('screen-section-url-field');
         const mediaLabel=document.createElement('label'); mediaLabel.className='screen-section-media-field web-playback-label'; mediaLabel.append(document.createTextNode('Upload images / videos '));
@@ -2468,7 +2471,7 @@
         const mediaProgressFill=document.createElement('div'); mediaProgressFill.className='screen-section-media-progress-fill'; mediaProgress.append(mediaProgressFill);
         const mediaStatus=document.createElement('span'); mediaStatus.className='muted screen-section-media-status';
         mediaActions.append(upload,clearMedia,mediaProgress,mediaStatus); card.append(mediaActions);
-        const refreshMedia=()=>{ const isMedia=type.value==='media'; const isVisitor=['faceScan','avatarWelcome'].includes(type.value); const isHdmi=type.value==='hdmi'; urlLabel.classList.toggle('hidden',isMedia||isVisitor||isHdmi); mediaLabel.classList.toggle('hidden',!isMedia); mediaActions.classList.toggle('hidden',!isMedia); visitorNote.classList.toggle('hidden',!isVisitor); hdmiPortLabel.classList.toggle('hidden',!isHdmi); hdmiNote.classList.toggle('hidden',!isHdmi); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist`; clearMedia.disabled=!card._mediaItems.length; };
+        const refreshMedia=()=>{ const isMedia=type.value==='media'; const isVisitor=['faceScan','avatarWelcome'].includes(type.value); const isHdmi=type.value==='hdmi'; urlLabel.classList.toggle('hidden',isMedia||isVisitor||isHdmi); mediaLabel.classList.toggle('hidden',!isMedia); mediaActions.classList.toggle('hidden',!isMedia); visitorNote.classList.toggle('hidden',!isVisitor); hdmiPortLabel.classList.toggle('hidden',!isHdmi); hdmiNote.classList.toggle('hidden',!isHdmi); hdmiAudioLabel.classList.toggle('hidden',!isHdmi); mediaStatus.textContent=`${card._mediaItems.length} file${card._mediaItems.length===1?'':'s'} in playlist`; clearMedia.disabled=!card._mediaItems.length; };
         refreshMedia();
         clearMedia.addEventListener('click',()=>{card._mediaItems=[];refreshMedia();refreshLiveControls();localStorage.setItem('nvCmsScreenDraft',JSON.stringify(getScreenDraft()));notify('This section playlist was cleared.');});
         upload.addEventListener('click',async()=>{
@@ -2613,7 +2616,7 @@
         });
       }
       function getScreenDraft() {
-        const sections=[...$('screenSections').querySelectorAll('.screen-section-editor')].map((card,index)=>{const type=card.querySelector('.screen-section-type').value;return { id:card.dataset.sectionId||`section-${index+1}`, type, ...(!['faceScan','avatarWelcome','hdmi'].includes(type)?{url:card.querySelector('.screen-section-url').value.trim()}:{}), ...(type==='hdmi'?{hdmiPort:Number(card.querySelector('.screen-section-hdmi-port').value)||1}:{}), ...(type==='media'?{items:card._mediaItems||[],durationSeconds:Math.max(1,Math.min(3600,Math.floor(Number(card.querySelector('.screen-section-duration')?.value)||10)))}:{}), ...Object.fromEntries(['x','y','width','height'].map(key=>[key,Number(card.querySelector(`.screen-section-${key}`).value)]))};});
+        const sections=[...$('screenSections').querySelectorAll('.screen-section-editor')].map((card,index)=>{const type=card.querySelector('.screen-section-type').value;return { id:card.dataset.sectionId||`section-${index+1}`, type, ...(!['faceScan','avatarWelcome','hdmi'].includes(type)?{url:card.querySelector('.screen-section-url').value.trim()}:{}), ...(type==='hdmi'?{hdmiPort:Number(card.querySelector('.screen-section-hdmi-port').value)||1,muted:!card.querySelector('.screen-section-hdmi-audio').checked}:{}), ...(type==='media'?{items:card._mediaItems||[],durationSeconds:Math.max(1,Math.min(3600,Math.floor(Number(card.querySelector('.screen-section-duration')?.value)||10)))}:{}), ...Object.fromEntries(['x','y','width','height'].map(key=>[key,Number(card.querySelector(`.screen-section-${key}`).value)]))};});
         return { version:1, screenRotation:screenEditorRotation, sections, ticker:{ enabled:$('screenTickerEnabled').checked, animate:!$('screenTickerStopped').checked, text:$('screenTickerText').value.trim(), position:$('screenTickerPosition').value, fontSize:Number($('screenTickerSize').value), speedMs:Number($('screenTickerSpeed').value)*1000, color:$('screenTickerColor').value, background:$('screenTickerBackground').value, bold:$('screenTickerBold').checked } };
       }
       function resetScreenEditor() {
@@ -2736,8 +2739,8 @@
         else $('publishScreenButton').click();
       });
       $('clearPublishAdsButton').addEventListener('click',async()=>{
-        if(!confirm('Clear the published screen from every selected TV and start its normal Ads playlist?')) return;
-        const results=await runCommand('screenClearAndAds',{},'Clear publish and start Ads');
+        if(!confirm('Clear the published screen and delete its CMS-uploaded NVScreenMedia folder on every selected TV, then start the normal Ads playlist? This does not delete the TV Ads folder or files elsewhere.')) return;
+        const results=await runCommand('screenClearAndAds',{},'Clear publish and screen media, then start Ads');
         if(results?.length&&results.every((result)=>result.ok)) resetScreenEditor();
       });
       document.querySelectorAll('[data-command]').forEach((button) => button.addEventListener('click', () => {

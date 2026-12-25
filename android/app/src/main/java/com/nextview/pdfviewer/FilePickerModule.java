@@ -50,6 +50,7 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
     private static final String ADS_PREFS = "usb_ads";
     private static final String ADS_TREE_URI = "ads_tree_uri";
     private static final String CMS_ADS_DIRECTORY = "cms-ads";
+    private static final String CMS_SCREEN_MEDIA_DIRECTORY = "NVScreenMedia";
     private Promise mPickerPromise;
     private Promise mLibraryMediaPromise;
     private Promise mAdsFolderPromise;
@@ -352,6 +353,45 @@ public class FilePickerModule extends ReactContextBaseJavaModule implements Acti
         } catch (Exception error) {
             promise.reject("CLEAR_ADS_ERROR", error.getMessage(), error);
         }
+    }
+
+    @ReactMethod
+    public void clearCmsScreenMedia(Promise promise) {
+        try {
+            if (!hasUsbStorageAccess()) {
+                throw new IOException("Allow All files access for NV PDF Viewer on the TV, then clear the published screen again.");
+            }
+            File storageRoot = Environment.getExternalStorageDirectory().getCanonicalFile();
+            File mediaDirectory = new File(storageRoot, CMS_SCREEN_MEDIA_DIRECTORY);
+            File canonicalMediaDirectory = mediaDirectory.getCanonicalFile();
+            if (!storageRoot.equals(canonicalMediaDirectory.getParentFile())) {
+                throw new IOException("The CMS screen media folder is not a direct child of TV storage.");
+            }
+            if (mediaDirectory.exists()) deleteCmsScreenMediaRecursively(mediaDirectory, canonicalMediaDirectory);
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("CLEAR_SCREEN_MEDIA_ERROR", error.getMessage(), error);
+        }
+    }
+
+    private void deleteCmsScreenMediaRecursively(File item, File canonicalRoot) throws IOException {
+        File canonicalItem = item.getCanonicalFile();
+        String rootPath = canonicalRoot.getPath();
+        String itemPath = canonicalItem.getPath();
+        if (!itemPath.equals(rootPath) && !itemPath.startsWith(rootPath + File.separator)) {
+            throw new IOException("Refusing to remove a path outside CMS screen media.");
+        }
+        // Delete symlinks themselves; never traverse their targets.
+        if (!item.getAbsoluteFile().equals(canonicalItem)) {
+            if (!item.delete()) throw new IOException("Could not remove a linked item in CMS screen media.");
+            return;
+        }
+        if (canonicalItem.isDirectory()) {
+            File[] children = canonicalItem.listFiles();
+            if (children == null) throw new IOException("Could not read CMS screen media contents.");
+            for (File child : children) deleteCmsScreenMediaRecursively(child, canonicalRoot);
+        }
+        if (!canonicalItem.delete()) throw new IOException("Could not remove " + canonicalItem.getName() + " from CMS screen media.");
     }
 
     private void addVolumeChildren(Set<File> output, File parent) {
