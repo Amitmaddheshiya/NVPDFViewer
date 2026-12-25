@@ -2,6 +2,7 @@ package com.nextview.pdfviewer;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
@@ -555,6 +556,50 @@ public class CmsServerModule extends ReactContextBaseJavaModule {
             promise.resolve(true);
         } catch (Exception error) {
             promise.reject("OVERLAY_SETTINGS_OPEN_FAILED", "Android could not open Display over other apps settings.", error);
+        }
+    }
+
+    @ReactMethod
+    public void isDefaultHomeApp(Promise promise) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                android.app.role.RoleManager roleManager =
+                        (android.app.role.RoleManager) reactContext.getSystemService(Context.ROLE_SERVICE);
+                promise.resolve(roleManager != null
+                        && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)
+                        && roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME));
+                return;
+            }
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo resolved = reactContext.getPackageManager()
+                    .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
+            promise.resolve(resolved != null && resolved.activityInfo != null
+                    && reactContext.getPackageName().equals(resolved.activityInfo.packageName));
+        } catch (Exception error) {
+            promise.reject("HOME_ROLE_CHECK_FAILED", "Could not check the TV Home app setting.", error);
+        }
+    }
+
+    @ReactMethod
+    public void openHomeRoleSettings(Promise promise) {
+        try {
+            Intent settings;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                android.app.role.RoleManager roleManager =
+                        (android.app.role.RoleManager) reactContext.getSystemService(Context.ROLE_SERVICE);
+                if (roleManager != null && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                    settings = roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME);
+                } else {
+                    settings = new Intent(android.provider.Settings.ACTION_HOME_SETTINGS);
+                }
+            } else {
+                settings = new Intent(android.provider.Settings.ACTION_HOME_SETTINGS);
+            }
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            reactContext.startActivity(settings);
+            promise.resolve(true);
+        } catch (Exception error) {
+            promise.reject("HOME_SETTINGS_OPEN_FAILED", "Android could not open the TV Home app chooser.", error);
         }
     }
 

@@ -34,7 +34,10 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
     private int appliedGestureCount;
     private boolean pageLoaded;
     private boolean dragging;
-    private long touchDownAt;
+    private boolean touchSequenceActive;
+    private boolean longPressArmed;
+    private boolean movedBeforeLongPress;
+    private boolean multiTouchSequence;
     private float touchDownRawX;
     private float touchDownRawY;
     private float dragStartRawX;
@@ -42,6 +45,11 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
     private float dragStartTranslationX;
     private float dragStartTranslationY;
     private final int touchSlop;
+    private final Runnable armAvatarMove = () -> {
+        if (touchSequenceActive && !movedBeforeLongPress && !multiTouchSequence && !dragging) {
+            longPressArmed = true;
+        }
+    };
 
     VisitorAvatarView(Context context) {
         super(context);
@@ -93,6 +101,14 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
         if (changed && !dragging) applySavedOffset();
     }
 
+    private void clearTouchSequence() {
+        removeCallbacks(armAvatarMove);
+        touchSequenceActive = false;
+        longPressArmed = false;
+        movedBeforeLongPress = false;
+        multiTouchSequence = false;
+    }
+
     private void applySavedOffset() {
         ViewParent parent = getParent();
         if (!(parent instanceof View)) return;
@@ -109,22 +125,37 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (dragging) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 dragging = false;
-                touchDownAt = event.getEventTime();
+                clearTouchSequence();
+                touchSequenceActive = true;
                 touchDownRawX = event.getRawX();
                 touchDownRawY = event.getRawY();
+                postDelayed(armAvatarMove, ViewConfiguration.getLongPressTimeout());
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
-                touchDownAt = 0;
+                removeCallbacks(armAvatarMove);
+                touchSequenceActive = false;
+                longPressArmed = false;
+                multiTouchSequence = true;
                 return false;
             case MotionEvent.ACTION_MOVE:
-                if (touchDownAt == 0 || event.getPointerCount() != 1) return false;
+                if (!touchSequenceActive || multiTouchSequence || event.getPointerCount() != 1) return false;
                 float moveX = event.getRawX() - touchDownRawX;
                 float moveY = event.getRawY() - touchDownRawY;
-                if (event.getEventTime() - touchDownAt < 500 || moveX * moveX + moveY * moveY < touchSlop * touchSlop) return false;
+                boolean movedPastSlop = moveX * moveX + moveY * moveY >= touchSlop * touchSlop;
+                if (!longPressArmed) {
+                    if (movedPastSlop) {
+                        movedBeforeLongPress = true;
+                        removeCallbacks(armAvatarMove);
+                    }
+                    return false;
+                }
+                if (!movedPastSlop) return false;
                 dragging = true;
+                removeCallbacks(armAvatarMove);
                 dragStartRawX = event.getRawX();
                 dragStartRawY = event.getRawY();
                 dragStartTranslationX = getTranslationX();
@@ -132,7 +163,7 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (!dragging) touchDownAt = 0;
+                clearTouchSequence();
                 return false;
             default:
                 return false;
@@ -141,7 +172,7 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
 
     @Override public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
         // Keep the WebView's normal rotate/zoom gestures, while allowing this
-        // container to take over a held single-finger drag after 500 ms.
+        // container to take over only after a stationary long press arms a move.
         if (disallowIntercept && !dragging) return;
         super.requestDisallowInterceptTouchEvent(disallowIntercept);
     }
@@ -158,7 +189,7 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
                 moveWithinStage(getTranslationX(), getTranslationY());
                 saveOffset();
                 dragging = false;
-                touchDownAt = 0;
+                clearTouchSequence();
                 return true;
             default:
                 return true;
@@ -244,6 +275,8 @@ final class VisitorAvatarView extends FrameLayout implements ReactPointerEventsV
     }
 
     void release() {
+        dragging = false;
+        clearTouchSequence();
         pageLoaded = false;
         webView.stopLoading();
         webView.loadUrl("about:blank");

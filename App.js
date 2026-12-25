@@ -1448,6 +1448,7 @@ function App() {
   const [homeFocused, setHomeFocused] = useState('ads');
   const [showVisitorDiagnostics, setShowVisitorDiagnostics] = useState(false);
   const [bootLaunchPermission, setBootLaunchPermission] = useState(null);
+  const [defaultHomeApp, setDefaultHomeApp] = useState(null);
   const [visitorDisplayMode, setVisitorDisplayMode] = useState('camera');
   const [visitorRunKey, setVisitorRunKey] = useState(0);
   const [adsPlaylist, setAdsPlaylist] = useState([]);
@@ -1480,6 +1481,10 @@ function App() {
         const allowed = Boolean(await CmsServerModule?.hasOverlayPermission?.());
         if (active) setBootLaunchPermission(allowed);
       } catch (_) { if (active) setBootLaunchPermission(false); }
+      try {
+        const isHomeApp = Boolean(await CmsServerModule?.isDefaultHomeApp?.());
+        if (active) setDefaultHomeApp(isHomeApp);
+      } catch (_) { if (active) setDefaultHomeApp(false); }
     };
     refreshOverlayAccess();
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -1606,6 +1611,14 @@ function App() {
       await CmsServerModule.openOverlayPermissionSettings();
     } catch (error) {
       Alert.alert('TV boot launch', error?.message || 'Android could not open Display over other apps settings.');
+    }
+  };
+  const openHomeRoleSettings = async () => {
+    try {
+      if (!CmsServerModule?.openHomeRoleSettings) throw new Error('Install the updated APK to choose the TV Home app.');
+      await CmsServerModule.openHomeRoleSettings();
+    } catch (error) {
+      Alert.alert('TV Home app', error?.message || 'Android could not open the TV Home app chooser.');
     }
   };
 
@@ -2892,6 +2905,17 @@ function App() {
               onFocus={() => setHomeFocused('boot-launch')}
               onPress={openBootLaunchSettings}>
               <Text style={styles.diagHomeButtonText}>Allow TV boot launch</Text>
+            </TouchableOpacity>
+          ) : null}
+          {defaultHomeApp !== true ? (
+            <TouchableOpacity
+              accessible
+              accessibilityLabel="Set this app as the TV Home app for automatic startup"
+              focusable
+              style={[styles.diagHomeButton, styles.bootLaunchButton, homeFocused === 'home-role' && styles.buttonFocused]}
+              onFocus={() => setHomeFocused('home-role')}
+              onPress={openHomeRoleSettings}>
+              <Text style={styles.diagHomeButtonText}>Set as TV Home app</Text>
             </TouchableOpacity>
           ) : null}
         </View>

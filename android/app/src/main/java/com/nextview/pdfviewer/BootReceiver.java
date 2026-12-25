@@ -1,5 +1,7 @@
 package com.nextview.pdfviewer;
 
+import android.app.ActivityOptions;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -48,13 +50,40 @@ public class BootReceiver extends BroadcastReceiver {
             }
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            context.startActivity(launchIntent);
-            Log.i(TAG, "Requested viewer launch after " + action);
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                PendingIntent launch = PendingIntent.getActivity(
+                        context,
+                        0,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                ActivityOptions options = ActivityOptions.makeBasic();
+                options.setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                launch.send(context, 0, null, null, null, null, options.toBundle());
+                Log.i(TAG, "Sent boot launch PendingIntent with explicit background-start opt-in after " + action);
+            } else {
+                context.startActivity(launchIntent);
+                Log.i(TAG, "Requested viewer launch after " + action);
+            }
         } catch (Exception error) {
-            // Vendor firmware can block third-party boot launches. In that
-            // case the user must enable the TV's vendor Auto-start permission.
-            Log.e(TAG, "Viewer launch failed after " + action, error);
+            Log.e(TAG, "Viewer boot launch failed after " + action, error);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    Intent fallback = new Intent(context, MainActivity.class);
+                    fallback.setAction(Intent.ACTION_MAIN);
+                    fallback.addCategory(Intent.CATEGORY_LAUNCHER);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    context.startActivity(fallback);
+                    Log.i(TAG, "Direct activity fallback requested after " + action);
+                } catch (Exception fallbackError) {
+                    Log.e(TAG, "Direct activity fallback also failed after " + action, fallbackError);
+                }
+            }
         }
     }
 }
