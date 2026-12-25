@@ -862,6 +862,10 @@ class CmsHttpServer extends NanoHTTPD {
                             }
                             item.put("url", url);
                         }
+                    } else if ("hdmi".equals(kind)) {
+                        int port = section.optInt("hdmiPort", 1);
+                        if (port < 1 || port > 4) throw new IllegalArgumentException("Choose an HDMI port from 1 to 4.");
+                        section.put("hdmiPort", port);
                     } else if (!("empty".equals(kind) || "share".equals(kind) || "faceScan".equals(kind) || "avatarWelcome".equals(kind))) throw new IllegalArgumentException("Unsupported screen section type.");
                 }
                 payload.put("config", config);

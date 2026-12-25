@@ -34,6 +34,7 @@ const CmsWebPlayback = requireNativeComponent('CmsWebPlayback');
 const VisitorCameraPreview = requireNativeComponent('VisitorCameraPreview');
 const VisitorAvatarView = requireNativeComponent('VisitorAvatarView');
 const VisitorCelebrationView = requireNativeComponent('VisitorCelebrationView');
+const PublishedHdmiView = requireNativeComponent('PublishedHdmiView');
 const fileNameFromUri = (uri) => decodeURIComponent(uri.split('/').pop() || 'PDF document');
 const STARTUP_STARS = Array.from({ length: 58 }, (_, index) => ({
   left: `${(index * 37 + 11) % 100}%`,
@@ -2234,7 +2235,7 @@ function App() {
         const visitorSections = config.sections.filter((section) => ['faceScan', 'avatarWelcome'].includes(section?.type));
         if (visitorSections.length > 1) throw new Error('Use only one Face Scan or Avatar Welcome section because the TV has one visitor camera session.');
         config.sections.forEach((section) => {
-          if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty', 'faceScan', 'avatarWelcome'].includes(section.type)) throw new Error('A section has an unsupported content type.');
+          if (!section || !['web', 'youtube', 'image', 'video', 'media', 'share', 'empty', 'faceScan', 'avatarWelcome', 'hdmi'].includes(section.type)) throw new Error('A section has an unsupported content type.');
           ['x', 'y', 'width', 'height'].forEach((key) => { if (!Number.isFinite(Number(section[key])) || Number(section[key]) < 0 || Number(section[key]) > 100) throw new Error('Section positions and sizes must be between 0 and 100 percent.'); });
           if (Number(section.width) < 1 || Number(section.height) < 1 || Number(section.x) + Number(section.width) > 100.001 || Number(section.y) + Number(section.height) > 100.001) throw new Error('Every section must be at least 1% wide and high and fit inside the screen.');
           if (['web', 'youtube'].includes(section.type) && !/^https?:\/\//i.test(section.url || '')) throw new Error('Web and YouTube sections need a valid HTTP or HTTPS URL.');
@@ -2723,7 +2724,7 @@ function App() {
               : [];
           const mediaIndex = items.length ? ((Number(sectionMediaIndexes[section.id]) || 0) % items.length + items.length) % items.length : 0;
           const currentMedia = items[mediaIndex];
-          const hasMedia = ['image', 'video'].includes(section.type) || (section.type === 'media' && currentMedia);
+          const hasMedia = ['image', 'video', 'hdmi'].includes(section.type) || (section.type === 'media' && currentMedia);
           const sectionRotation = hasMedia ? ((Number(publishedScreen.screenRotation) || 0) % 360) : 0;
           // The visible section frame has already been rotated above. For a
           // quarter turn, give the media its pre-rotation (swapped) dimensions
@@ -2746,6 +2747,7 @@ function App() {
           else if (section.type === 'image' || (section.type === 'media' && currentMedia?.type === 'image')) content = <Image source={{ uri: currentMedia?.url || section.url }} style={styles.publishedMedia} resizeMode={section.fit || 'stretch'} />;
           else if (section.type === 'video' || (section.type === 'media' && currentMedia?.type === 'video')) content = <AdsVideoView ref={(view) => { if (view) sectionVideoViewsRef.current.set(section.id, view); else sectionVideoViewsRef.current.delete(section.id); }} key={`${publishedScreen.revision}-${section.id}-${mediaIndex}-${sectionVideoCycles[section.id] || 0}`} style={styles.publishedMedia} source={currentMedia?.url || section.url} muted={section.muted !== false} onAdComplete={() => { if (items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} onAdError={(event) => { recordPlaybackError(`Screen section ${section.id}`, event?.nativeEvent?.message || 'Video playback failed.'); if (section.type === 'media' && items.length > 1) setSectionMediaIndexes((current) => ({ ...current, [section.id]: (mediaIndex + 1) % items.length })); else setSectionVideoCycles((current) => ({ ...current, [section.id]: (current[section.id] || 0) + 1 })); }} />;
           else if (section.type === 'share' && cmsScreenSessionId) content = <ScreenShareReceiver sessionId={cmsScreenSessionId} style={styles.publishedMedia} />;
+          else if (section.type === 'hdmi') content = <PublishedHdmiView key={`${publishedScreen.revision}-${section.id}-${section.hdmiPort || 1}`} port={Number(section.hdmiPort) || 1} muted={section.muted !== false} style={styles.publishedMedia} />;
           else if (section.type === 'faceScan' || section.type === 'avatarWelcome') content = <VisitorWelcomeScreen key={`${section.id}-${section.type}`} displayMode={section.type === 'avatarWelcome' ? 'avatar' : 'camera'} embedded />;
           return <View key={section.id || section.index} style={box}><View style={[sectionContentStyle, sectionRotation ? { transform: [{ rotate: `${sectionRotation}deg` }] } : null]}>{content}</View></View>;
         })}
