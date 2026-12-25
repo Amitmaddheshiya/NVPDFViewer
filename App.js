@@ -2196,7 +2196,7 @@ function App() {
       // TV viewer. Unlock the TV UI before applying its command so a PDF loaded
       // from CMS is immediately visible instead of remaining behind login.
       setAppAuthenticated(true);
-      const enterAdsMode = async () => {
+      const enterAdsMode = async (clearPublishedScreenMedia = false) => {
         // Persist the selected mode before clearing the previous screen or
         // waiting on slow USB enumeration.
         const adsIntent = { type: 'ads', index: 0, rotation: adsRotation };
@@ -2208,11 +2208,23 @@ function App() {
         setPublishedScreen(null);
         await CmsServerModule?.clearPublishedScreen?.();
         if (modeEpoch !== playbackModeEpochRef.current) return;
+        let screenMediaCleanupError = null;
+        if (clearPublishedScreenMedia) {
+          try {
+            if (!FilePickerModule?.clearCmsScreenMedia) throw new Error('CMS screen media cleanup is unavailable in this app version.');
+            await FilePickerModule.clearCmsScreenMedia();
+          } catch (error) {
+            screenMediaCleanupError = error;
+          }
+        }
         setWebPlayback(null);
         CmsServerModule?.clearSavedWebPlayback?.();
         await stopAds(false);
         if (modeEpoch !== playbackModeEpochRef.current) return;
         await scanAdsWithFallback(modeEpoch);
+        if (screenMediaCleanupError) {
+          throw new Error(`The published screen was cleared and Ads started, but CMS screen media could not be fully deleted: ${screenMediaCleanupError.message || 'check TV storage access and retry.'}`);
+        }
       };
       if (type === 'screenStop') {
         const homeIntent = { type: 'home' };
@@ -2227,7 +2239,7 @@ function App() {
         if (modeEpoch !== playbackModeEpochRef.current) return;
         setAdsAutoSuppressed(true);
       } else if (type === 'screenClearAndAds') {
-        await enterAdsMode();
+        await enterAdsMode(true);
       } else if (type === 'publishScreen') {
         const config = data.config;
         if (!config || config.version !== 1 || !Array.isArray(config.sections) || config.sections.length < 1 || config.sections.length > 4) throw new Error('Screen layout must have 1 to 4 sections.');
@@ -2793,10 +2805,10 @@ function App() {
           <View style={styles.emptyAdsContainer}>
             <Text style={styles.emptyAdsTitle}>No Ads Found</Text>
             <Text style={styles.emptyAdsText}>To display ads, please follow these steps:</Text>
-            <Text style={styles.emptyAdsBullet}>â€¢ Connect a USB drive to your TV</Text>
-            <Text style={styles.emptyAdsBullet}>â€¢ Create a folder named "Ads" on the USB drive</Text>
-            <Text style={styles.emptyAdsBullet}>â€¢ Add images, videos, or PDF files to the Ads folder</Text>
-            <Text style={styles.emptyAdsBullet}>â€¢ The app will automatically detect and play the ads</Text>
+            <Text style={styles.emptyAdsBullet}>Connect a USB drive to your TV</Text>
+            <Text style={styles.emptyAdsBullet}>Create a folder named "Ads" on the USB drive</Text>
+            <Text style={styles.emptyAdsBullet}>Add images, videos, or PDF files to the Ads folder</Text>
+            <Text style={styles.emptyAdsBullet}>The app will automatically detect and play the ads</Text>
             <TouchableOpacity
               style={styles.emptyAdsButton}
               onPress={() => stopAds()}>
@@ -2912,12 +2924,12 @@ function App() {
           {defaultHomeApp !== true ? (
             <TouchableOpacity
               accessible
-              accessibilityLabel="Set this app as the TV Home app for automatic startup"
+              accessibilityLabel="Required for reliable automatic startup: set NV PDF Viewer as the TV Home app"
               focusable
               style={[styles.diagHomeButton, styles.bootLaunchButton, homeFocused === 'home-role' && styles.buttonFocused]}
               onFocus={() => setHomeFocused('home-role')}
               onPress={openHomeRoleSettings}>
-              <Text style={styles.diagHomeButtonText}>Set as TV Home app</Text>
+              <Text style={styles.diagHomeButtonText}>Set as TV Home app (reliable auto-launch)</Text>
             </TouchableOpacity>
           ) : null}
         </View>
